@@ -98,6 +98,10 @@ class MainActivity : Activity(), Engine.Ui {
 
         status = TextView(this).apply { textSize = 14f; setPadding(0, dp(8), 0, dp(8)) }
         root.addView(status)
+        root.addView(Button(this).apply {
+            text = "Záznam udalostí (pre opravu chýb)"
+            setOnClickListener { showLog() }
+        })
 
         buildPairing(root, ::header, ::note)
 
@@ -281,6 +285,27 @@ class MainActivity : Activity(), Engine.Ui {
         radio(root, listOf("1080p (ostrejšie, odporúčané)", "720p (menej dát)"), if (prefs.resolution >= 1080) 0 else 1) { i ->
             prefs.resolution = if (i == 0) 1080 else 720
         }
+    }
+
+    private fun showLog() {
+        val text = try {
+            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "400", "-v", "time",
+                "ChiakiBridge:V", "CaptureService:V", "SubTranslator:V", "Dubber:V", "AndroidRuntime:E", "*:S"))
+            p.inputStream.bufferedReader().readText().ifBlank { "(záznam je prázdny)" }
+        } catch (e: Exception) { "Záznam sa nepodarilo načítať: ${e.message}" }
+        val tv = TextView(this).apply {
+            this.text = text; textSize = 11f; setTextIsSelectable(true); setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Záznam udalostí")
+            .setView(ScrollView(this).apply { addView(tv) })
+            .setPositiveButton("Kopírovať") { _, _ ->
+                val cm = getSystemService(android.content.ClipboardManager::class.java)
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("ps5preklad-log", text))
+                Toast.makeText(this, "Skopírované – vlož ho do správy pre Claude", Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("Zavrieť", null)
+            .show()
     }
 
     private fun findPs5() {
