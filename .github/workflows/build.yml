@@ -38,6 +38,9 @@ jobs:
           cd android/chiaki
           git checkout 887367e93f67031719b490eacc369c933e921789
           git submodule update --init --depth 1 third-party/nanopb third-party/jerasure third-party/gf-complete
+          # Android (bionic) nemá pthread_clockjoin_np – funkcia sa v knižnici nepoužíva, nahradíme ju bežným join
+          sed -i 's/int r = pthread_clockjoin_np(thread->thread, retval, CLOCK_MONOTONIC, &timeout);/int r = pthread_join(thread->thread, retval); (void)timeout;/' lib/src/thread.c
+          grep -n "pthread_join(thread->thread, retval); (void)timeout" lib/src/thread.c
 
       - name: Aplikácia pre telefón (APK)
         working-directory: android
