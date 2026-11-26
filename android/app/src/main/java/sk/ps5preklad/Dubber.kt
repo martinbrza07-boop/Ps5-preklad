@@ -37,6 +37,9 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
         .setOnAudioFocusChangeListener { }
         .build()
 
+    /** Zmena stavu hlasu (na zobrazenie v aplikácii). */
+    var onStatus: ((String) -> Unit)? = null
+
     /** Zavolá sa, keď je WAV pre TV hotový: (id, názov súboru). */
     var onTvAudioReady: ((Long, String) -> Unit)? = null
 
@@ -47,6 +50,7 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
                 applyLanguage()
             } else {
                 status = "Hlasový syntetizátor sa nepodarilo spustiť"
+                onStatus?.invoke(status)
             }
         }.also { t ->
             t.setAudioAttributes(attrs)
@@ -93,8 +97,9 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
             } catch (_: Exception) {}
             ready = true
             currentLang = lang
-            status = "Hlas pripravený"
+            status = "Hlas pripravený ✔"
         }
+        onStatus?.invoke(status)
     }
 
     private fun rate() = prefs.rate / 100f

@@ -44,6 +44,7 @@ object Engine {
         server = SubtitleServer(audioDir)
         translator = SubTranslator(prefs)
         dubber = Dubber(app, prefs, audioDir)
+        dubber.onStatus = { st -> if (!CaptureService.running) status(st) }
         dubber.init()
         dubber.onTvAudioReady = { id, name ->
             server.broadcast(JSONObject().put("type", "audio").put("id", id).put("url", "/audio/$name"))
