@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <title>PS5 Preklad</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Obraz z PS5 (HDMI vstup televízora) -->
+  <video id="hdmi" autoplay></video>
+
+  <!-- Titulky -->
+  <div id="subWrap"><div id="sub"></div></div>
+
+  <!-- Stav spojenia -->
+  <div id="dot" title="spojenie s telefónom"></div>
+
+  <!-- Nastavenia -->
+  <div id="settings" class="hidden">
+    <h1>PS5 Preklad</h1>
+    <p class="hint">Adresu nájdeš v aplikácii PS5 Preklad v telefóne (napr. 192.168.1.23).</p>
+    <label>IP adresa telefónu
+      <input id="ip" type="text" class="nav" placeholder="192.168.1.23">
+    </label>
+    <div class="label">HDMI vstup, kde je PS5</div>
+    <div class="row">
+      <button class="nav hdmiBtn" data-port="1">HDMI 1</button>
+      <button class="nav hdmiBtn" data-port="2">HDMI 2</button>
+      <button class="nav hdmiBtn" data-port="3">HDMI 3</button>
+      <button class="nav hdmiBtn" data-port="4">HDMI 4</button>
+    </div>
+    <div class="row">
+      <button class="nav" id="origBtn">Anglický originál: vyp.</button>
+    </div>
+    <div class="row">
+      <button class="nav primary" id="saveBtn">Uložiť a spustiť</button>
+      <button class="nav" id="exitBtn">Ukončiť aplikáciu</button>
+    </div>
+    <p id="connInfo" class="hint"></p>
+    <p class="hint">Počas hrania: OK alebo červené tlačidlo = nastavenia, ▲/▼ = veľkosť písma, Späť = ukončiť.</p>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

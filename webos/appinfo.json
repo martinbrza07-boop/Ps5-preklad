@@ -1,0 +1,13 @@
+{
+  "id": "sk.ps5preklad.tv",
+  "version": "0.1.0",
+  "vendor": "ps5-preklad",
+  "type": "web",
+  "main": "index.html",
+  "title": "PS5 Preklad",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "bgColor": "#000000",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true
+}

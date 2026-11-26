@@ -1,0 +1,56 @@
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%;
+  background: #000; overflow: hidden;
+  font-family: "LG Smart UI", "Roboto", "Arial", sans-serif;
+  color: #fff;
+}
+#hdmi {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  object-fit: contain; background: #000;
+}
+#subWrap {
+  position: absolute; left: 6%; right: 6%; bottom: 7%;
+  text-align: center; pointer-events: none;
+  transition: opacity 0.25s;
+}
+#subWrap.off { opacity: 0; }
+#sub {
+  display: inline-block;
+  font-size: 46px; line-height: 1.25; font-weight: 600;
+  padding: 10px 26px; border-radius: 10px;
+  background: rgba(0, 0, 0, 0.72);
+  text-shadow: 0 2px 4px #000;
+}
+#sub .orig {
+  display: block; font-size: 0.55em; font-weight: 400; opacity: 0.7; margin-top: 4px;
+}
+#dot {
+  position: absolute; top: 24px; right: 24px; width: 14px; height: 14px;
+  border-radius: 50%; background: #e33; opacity: 0.8; transition: opacity 1s;
+}
+#dot.ok { background: #3c3; opacity: 0; }
+
+#settings {
+  position: absolute; left: 50%; top: 50%; width: 1100px;
+  transform: translate(-50%, -50%);
+  background: rgba(20, 22, 28, 0.96); border-radius: 18px;
+  padding: 40px 56px; box-shadow: 0 10px 60px #000;
+  font-size: 30px;
+}
+#settings.hidden { display: none; }
+#settings h1 { margin: 0 0 10px; font-size: 52px; }
+.hint { opacity: 0.7; font-size: 24px; }
+label, .label { display: block; margin-top: 22px; }
+input {
+  display: block; width: 100%; box-sizing: border-box; margin-top: 8px;
+  font-size: 40px; padding: 12px 18px; border-radius: 10px;
+  border: 3px solid #555; background: #111; color: #fff;
+}
+.row { margin-top: 14px; }
+button {
+  font-size: 28px; padding: 14px 26px; margin: 6px 10px 6px 0;
+  border-radius: 10px; border: 3px solid #555; background: #2a2d36; color: #fff;
+}
+button.sel { background: #2f6fde; border-color: #2f6fde; }
+button.primary { background: #1f8f4e; border-color: #1f8f4e; }
+.nav:focus, .nav.focus { outline: none; border-color: #ffd400 !important; box-shadow: 0 0 0 3px #ffd400; }
