@@ -53,6 +53,34 @@ class Prefs(ctx: Context) {
         get() = str("geminiModel", "gemini-2.5-flash")
         set(v) = setStr("geminiModel", v.trim())
 
+    // ---- Spojenie s PS5 ----
+    /** PSN Account ID (base64, 8 bajtov). */
+    var accountId: String
+        get() = str("accountId", "")
+        set(v) = setStr("accountId", v.trim())
+    var ps5Host: String
+        get() = str("ps5Host", "")
+        set(v) = setStr("ps5Host", v.trim())
+    var ps5Name: String
+        get() = str("ps5Name", "")
+        set(v) = setStr("ps5Name", v)
+    var registKey: String
+        get() = str("registKey", "")
+        set(v) = setStr("registKey", v)
+    var morning: String
+        get() = str("morning", "")
+        set(v) = setStr("morning", v)
+    /** Prístupový kód používateľa na PS5 (ak ho máš nastavený). */
+    var ps5Passcode: String
+        get() = str("ps5Passcode", "")
+        set(v) = setStr("ps5Passcode", v.trim())
+    /** Rozlíšenie prijímaného obrazu: 720 alebo 1080. */
+    var resolution: Int
+        get() = int("resolution", 1080)
+        set(v) = setInt("resolution", v)
+
+    val paired: Boolean get() = registKey.isNotEmpty() && morning.isNotEmpty() && ps5Host.isNotEmpty()
+
     /** Názov hry – pomáha AI prekladu s menami a kontextom. */
     var gameName: String
         get() = str("gameName", "")

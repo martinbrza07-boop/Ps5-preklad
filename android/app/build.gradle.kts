@@ -11,8 +11,25 @@ android {
         applicationId = "sk.ps5preklad"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DANDROID_STL=c++_static", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5")
+            }
+        }
+    }
+
+    ndkVersion = System.getenv("NDK_VERSION") ?: "27.2.12479018"
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = System.getenv("CMAKE_VERSION_SDK") ?: "3.22.1"
+        }
     }
 
     // Pevný kľúč, aby sa nové verzie dali nainštalovať cez starú bez odinštalovania.

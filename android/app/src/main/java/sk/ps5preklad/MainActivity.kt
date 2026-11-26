@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
-import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
@@ -24,13 +23,15 @@ import android.widget.TextView
 import android.widget.Toast
 
 class MainActivity : Activity(), Engine.Ui {
-    private val REQ_CAPTURE = 10
     private lateinit var status: TextView
     private lateinit var ipInfo: TextView
     private lateinit var startBtn: Button
     private lateinit var preview: ImageView
     private lateinit var ocrText: TextView
     private lateinit var lastSub: TextView
+    private lateinit var pairInfo: TextView
+    private lateinit var accountEdit: EditText
+    private lateinit var hostEdit: EditText
     private var clients = 0
 
     private val prefs get() = Engine.prefs
@@ -50,6 +51,7 @@ class MainActivity : Activity(), Engine.Ui {
         super.onResume()
         Engine.ui = this
         clients = Engine.server.clientCount
+        accountEdit.setText(prefs.accountId)
         refresh()
         onStatus(if (CaptureService.running) "Prekladám ✔" else Engine.dubber.status.let {
             if (Engine.dubber.ready) "Pripravené. Stlač ŠTART." else it
@@ -97,8 +99,10 @@ class MainActivity : Activity(), Engine.Ui {
         status = TextView(this).apply { textSize = 14f; setPadding(0, dp(8), 0, dp(8)) }
         root.addView(status)
 
+        buildPairing(root, ::header, ::note)
+
         header("Náhľad oblasti titulkov")
-        note("Spusti preklad, prepni sa do Remote Play a nechaj bežať titulky. Potom sa sem vráť – uvidíš, čo aplikácia číta.")
+        note("Keď preklad beží, tu vidíš výrez obrazu z PS5, z ktorého sa čítajú titulky. Posuvníkmi nižšie ho nastav tak, aby obsahoval len titulky.")
         preview = ImageView(this).apply {
             adjustViewBounds = true
             setBackgroundColor(Color.DKGRAY)
@@ -110,7 +114,7 @@ class MainActivity : Activity(), Engine.Ui {
         lastSub = TextView(this).apply { textSize = 15f; text = "Preklad: –"; setPadding(0, dp(4), 0, 0) }
         root.addView(lastSub)
 
-        header("Oblasť titulkov (% obrazovky na ležato)")
+        header("Oblasť titulkov (% obrazu z PS5)")
         slider(root, "Horný okraj", 0, 95, prefs.top) { prefs.top = it }
         slider(root, "Dolný okraj", 5, 100, prefs.bottom) { prefs.bottom = it }
         slider(root, "Ľavý okraj", 0, 90, prefs.left) { prefs.left = it }
@@ -130,7 +134,7 @@ class MainActivity : Activity(), Engine.Ui {
             if (i != 1) Engine.dubber.stop()
             Engine.pushConfig()
         }
-        note("Pri dabingu z televízora stíš v telefóne hlasitosť médií (zvuk Remote Play). Pri dabingu z telefónu stíš televízor – zvuk hry aj dabing pôjdu z telefónu a hra sa počas reči sama stíši.")
+        note("Z televízora: český hlas ide z reproduktorov TV. Z telefónu: napríklad do Bluetooth slúchadiel.")
         slider(root, "Rýchlosť reči", 70, 200, prefs.rate, suffix = " %") { prefs.rate = it }
 
         header("Titulky na TV")
@@ -206,33 +210,121 @@ class MainActivity : Activity(), Engine.Ui {
             "Telefón nie je pripojený k Wi-Fi."
         }
         startBtn.text = if (CaptureService.running) "■ STOP" else "▶ ŠTART"
+        if (::pairInfo.isInitialized) {
+            pairInfo.text = if (prefs.paired) "✔ Spárované s ${prefs.ps5Name} (${prefs.ps5Host})"
+            else "✖ Zatiaľ nespárované" + if (prefs.accountId.isNotEmpty()) " (PSN účet prepojený ✔)" else ""
+        }
     }
 
     private fun toggle() {
         if (CaptureService.running) {
             startService(Intent(this, CaptureService::class.java).setAction(CaptureService.ACTION_STOP))
-            startBtn.postDelayed({ refresh() }, 400)
         } else {
-            val mpm = getSystemService(MediaProjectionManager::class.java)
-            @Suppress("DEPRECATION")
-            startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE)
+            if (!prefs.paired) {
+                Toast.makeText(this, "Najprv spáruj telefón s PS5 (časť Spárovanie).", Toast.LENGTH_LONG).show()
+                return
+            }
+            startForegroundService(Intent(this, CaptureService::class.java))
+        }
+        startBtn.postDelayed({ refresh() }, 600)
+    }
+
+    private fun buildPairing(root: LinearLayout, header: (String) -> TextView, note: (String) -> TextView) {
+        header("Spárovanie s PS5 (iba raz)")
+        pairInfo = TextView(this).apply { textSize = 15f }
+        root.addView(pairInfo)
+
+        note("1) Prihlás sa do PlayStation Network – aplikácia si zistí ID tvojho účtu (heslo zadávaš priamo na stránke Sony).")
+        root.addView(Button(this).apply {
+            text = "Prihlásiť sa do PSN"
+            setOnClickListener { startActivity(Intent(this@MainActivity, PsnLoginActivity::class.java)) }
+        })
+        accountEdit = EditText(this).apply {
+            hint = "PSN Account ID (vyplní sa samo)"; setText(prefs.accountId); setSingleLine()
+        }
+        root.addView(accountEdit)
+
+        note("2) Adresa PS5 – stlač Nájsť (PS5 musí byť zapnuté).")
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        hostEdit = EditText(this).apply { hint = "IP adresa PS5"; setText(prefs.ps5Host); setSingleLine() }
+        row.addView(hostEdit, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(Button(this).apply {
+            text = "Nájsť"
+            setOnClickListener { findPs5() }
+        })
+        root.addView(row)
+
+        note("3) Na PS5: Nastavenia → Systém → Remote Play → Prepojiť zariadenie. Zadaj 8-miestny kód a stlač Spárovať.")
+        val pin = EditText(this).apply {
+            hint = "Kód z PS5 (8 číslic)"; setSingleLine()
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+        root.addView(pin)
+        root.addView(Button(this).apply {
+            text = "Spárovať"
+            setOnClickListener { pair(pin.text.toString()) }
+        })
+
+        note("Ak máš na PS5 nastavený prístupový kód pri prihlásení používateľa, zadaj ho sem:")
+        val pass = EditText(this).apply {
+            hint = "Prístupový kód PS5 (nepovinné)"; setText(prefs.ps5Passcode); setSingleLine()
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        pass.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) { prefs.ps5Passcode = e?.toString() ?: "" }
+        })
+        root.addView(pass)
+
+        note("Kvalita obrazu z PS5 (na čítanie titulkov):")
+        radio(root, listOf("1080p (ostrejšie, odporúčané)", "720p (menej dát)"), if (prefs.resolution >= 1080) 0 else 1) { i ->
+            prefs.resolution = if (i == 0) 1080 else 720
         }
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        @Suppress("DEPRECATION")
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_CAPTURE) return
-        if (resultCode != RESULT_OK || data == null) {
-            onStatus("Bez povolenia snímania obrazovky to nepôjde.")
-            return
-        }
-        val i = Intent(this, CaptureService::class.java)
-            .putExtra(CaptureService.EXTRA_CODE, resultCode)
-            .putExtra(CaptureService.EXTRA_DATA, data)
-        startForegroundService(i)
-        startBtn.postDelayed({ refresh() }, 600)
+    private fun findPs5() {
+        onStatus("Hľadám PS5…")
+        Thread {
+            val found = try { Ps5Discovery.search() } catch (e: Exception) { emptyList() }
+            runOnUiThread {
+                if (found.isEmpty()) {
+                    onStatus("PS5 sa nenašlo. Je zapnuté a na rovnakej sieti? IP nájdeš na PS5 v Nastavenia → Sieť → Stav pripojenia.")
+                } else {
+                    val f = found.first()
+                    hostEdit.setText(f.ip)
+                    prefs.ps5Host = f.ip
+                    onStatus("Nájdené: ${f.name} (${f.ip})" + if (f.awake) "" else " – je v pokojovom režime, zapni ho.")
+                }
+            }
+        }.start()
+    }
+
+    private fun pair(pinText: String) {
+        val host = hostEdit.text.toString().trim()
+        val acc = accountEdit.text.toString().trim()
+        val pin = pinText.filter { it.isDigit() }
+        val accBytes = try { android.util.Base64.decode(acc, android.util.Base64.DEFAULT) } catch (e: Exception) { null }
+        if (accBytes == null || accBytes.size != 8) { onStatus("Chýba PSN Account ID – najprv sa prihlás do PSN."); return }
+        if (host.isEmpty()) { onStatus("Zadaj IP adresu PS5 alebo stlač Nájsť."); return }
+        if (pin.length != 8) { onStatus("Kód z PS5 musí mať 8 číslic."); return }
+        prefs.accountId = acc
+        prefs.ps5Host = host
+        onStatus("Párujem s PS5…")
+        Thread {
+            val r = try { ChiakiNative.regist(host, accBytes, pin.toInt()) } catch (e: Throwable) { "ERR|${e.message}" }
+            val parts = r.split("|")
+            runOnUiThread {
+                if (parts[0] == "OK" && parts.size >= 3) {
+                    prefs.registKey = parts[1]
+                    prefs.morning = parts[2]
+                    prefs.ps5Name = parts.getOrElse(3) { "PS5" }.trim().ifEmpty { "PS5" }
+                    onStatus("Spárované ✔ Teraz stlač ŠTART.")
+                } else {
+                    onStatus(parts.getOrElse(1) { r })
+                }
+            }
+        }.start()
     }
 
     // ---------- Engine.Ui ----------

@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Most medzi aplikáciou PS5 Preklad a knižnicou Chiaki (Remote Play protokol).
+// Pripojí sa k PS5 na pozadí, prijatý obraz dekóduje do Surface (ImageReader),
+// z ktorého aplikácia číta titulky. Zvuk sa zámerne neprehráva.
+
+#include <jni.h>
+#include <android/log.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <pthread.h>
+#include <time.h>
+
+#include <chiaki/common.h>
+#include <chiaki/log.h>
+#include <chiaki/session.h>
+#include <chiaki/regist.h>
+
+#include "video-decoder.h"
+
+#define TAG "ChiakiBridge"
+#define FN(name) Java_sk_ps5preklad_ChiakiNative_##name
+
+static JavaVM *g_vm = NULL;
+static int g_lib_init = 0;
+
+JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved)
+{
+	g_vm = vm;
+	return JNI_VERSION_1_6;
+}
+
+static void log_cb(ChiakiLogLevel level, const char *msg, void *user)
+{
+	int prio = ANDROID_LOG_INFO;
+	switch(level)
+	{
+		case CHIAKI_LOG_ERROR: prio = ANDROID_LOG_ERROR; break;
+		case CHIAKI_LOG_WARNING: prio = ANDROID_LOG_WARN; break;
+		case CHIAKI_LOG_DEBUG: prio = ANDROID_LOG_DEBUG; break;
+		case CHIAKI_LOG_VERBOSE: prio = ANDROID_LOG_VERBOSE; break;
+		default: break;
+	}
+	__android_log_print(prio, TAG, "%s", msg);
+}
+
+static ChiakiLog *new_log(void)
+{
+	ChiakiLog *log = calloc(1, sizeof(ChiakiLog));
+	chiaki_log_init(log, CHIAKI_LOG_ALL & ~CHIAKI_LOG_VERBOSE, log_cb, NULL);
+	return log;
+}
+
+static void ensure_lib(void)
+{
+	if(!g_lib_init)
+	{
+		chiaki_lib_init();
+		g_lib_init = 1;
+	}
+}
+
+static void hex(const uint8_t *buf, size_t len, char *out)
+{
+	static const char *d = "0123456789abcdef";
+	for(size_t i = 0; i < len; i++)
+	{
+		out[i * 2] = d[buf[i] >> 4];
+		out[i * 2 + 1] = d[buf[i] & 0xf];
+	}
+	out[len * 2] = '\0';
+}
+
+/* ---------------- Registrácia (spárovanie s PS5) ---------------- */
+
+typedef struct
+{
+	pthread_mutex_t mutex;
+	pthread_cond_t cond;
+	int done;
+	ChiakiRegistEventType type;
+	ChiakiRegisteredHost host;
+} RegistWait;
+
+static void regist_cb(ChiakiRegistEvent *event, void *user)
+{
+	RegistWait *w = user;
+	pthread_mutex_lock(&w->mutex);
+	w->type = event->type;
+	if(event->type == CHIAKI_REGIST_EVENT_TYPE_FINISHED_SUCCESS && event->registered_host)
+		w->host = *event->registered_host;
+	w->done = 1;
+	pthread_cond_broadcast(&w->cond);
+	pthread_mutex_unlock(&w->mutex);
+}
+
+/**
+ * Vráti "OK|<regist_key hex>|<morning hex>|<nickname>" alebo "ERR|<správa>".
+ */
+JNIEXPORT jstring JNICALL FN(regist)(JNIEnv *env, jclass cls, jstring host_str, jbyteArray account_id, jint pin)
+{
+	ensure_lib();
+	char result[512];
+	if((*env)->GetArrayLength(env, account_id) != CHIAKI_PSN_ACCOUNT_ID_SIZE)
+		return (*env)->NewStringUTF(env, "ERR|Neplatné PSN Account ID (musí mať 8 bajtov)");
+
+	ChiakiLog *log = new_log();
+	RegistWait w;
+	memset(&w, 0, sizeof(w));
+	pthread_mutex_init(&w.mutex, NULL);
+	pthread_cond_init(&w.cond, NULL);
+
+	ChiakiRegistInfo info;
+	memset(&info, 0, sizeof(info));
+	info.target = CHIAKI_TARGET_PS5_1;
+	const char *host = (*env)->GetStringUTFChars(env, host_str, NULL);
+	info.host = host;
+	info.broadcast = false;
+	info.psn_online_id = NULL;
+	(*env)->GetByteArrayRegion(env, account_id, 0, CHIAKI_PSN_ACCOUNT_ID_SIZE, (jbyte *)info.psn_account_id);
+	info.pin = (uint32_t)pin;
+
+	ChiakiRegist regist;
+	ChiakiErrorCode err = chiaki_regist_start(&regist, log, &info, regist_cb, &w);
+	if(err != CHIAKI_ERR_SUCCESS)
+	{
+		snprintf(result, sizeof(result), "ERR|Registráciu sa nepodarilo spustiť: %s", chiaki_error_string(err));
+		(*env)->ReleaseStringUTFChars(env, host_str, host);
+		free(log);
+		return (*env)->NewStringUTF(env, result);
+	}
+
+	struct timespec deadline;
+	clock_gettime(CLOCK_REALTIME, &deadline);
+	deadline.tv_sec += 40;
+	pthread_mutex_lock(&w.mutex);
+	while(!w.done)
+	{
+		if(pthread_cond_timedwait(&w.cond, &w.mutex, &deadline) != 0)
+			break;
+	}
+	int done = w.done;
+	pthread_mutex_unlock(&w.mutex);
+
+	if(!done)
+		chiaki_regist_stop(&regist);
+	chiaki_regist_fini(&regist);
+	(*env)->ReleaseStringUTFChars(env, host_str, host);
+
+	if(done && w.type == CHIAKI_REGIST_EVENT_TYPE_FINISHED_SUCCESS)
+	{
+		char key_hex[CHIAKI_SESSION_AUTH_SIZE * 2 + 1];
+		char morning_hex[sizeof(w.host.rp_key) * 2 + 1];
+		hex((const uint8_t *)w.host.rp_regist_key, CHIAKI_SESSION_AUTH_SIZE, key_hex);
+		hex(w.host.rp_key, sizeof(w.host.rp_key), morning_hex);
+		char nick[sizeof(w.host.server_nickname) + 1];
+		memcpy(nick, w.host.server_nickname, sizeof(w.host.server_nickname));
+		nick[sizeof(w.host.server_nickname)] = '\0';
+		for(char *p = nick; *p; p++) if(*p == '|') *p = ' ';
+		snprintf(result, sizeof(result), "OK|%s|%s|%s", key_hex, morning_hex, nick);
+	}
+	else if(!done)
+		snprintf(result, sizeof(result), "ERR|PS5 neodpovedalo. Je zapnuté, na rovnakej sieti a je zobrazený kód?");
+	else
+		snprintf(result, sizeof(result), "ERR|Spárovanie zlyhalo. Skontroluj kód z PS5 a PSN Account ID.");
+
+	pthread_mutex_destroy(&w.mutex);
+	pthread_cond_destroy(&w.cond);
+	free(log);
+	return (*env)->NewStringUTF(env, result);
+}
+
+/* ---------------- Relácia (Remote Play stream) ---------------- */
+
+typedef struct
+{
+	ChiakiLog *log;
+	ChiakiSession session;
+	AndroidChiakiVideoDecoder decoder;
+	jobject listener;
+	jmethodID on_connected;
+	jmethodID on_quit;
+	jmethodID on_pin;
+	char *host;
+} Bridge;
+
+static JNIEnv *attach(int *did_attach)
+{
+	JNIEnv *env = NULL;
+	*did_attach = 0;
+	if((*g_vm)->GetEnv(g_vm, (void **)&env, JNI_VERSION_1_6) == JNI_EDETACHED)
+	{
+		if((*g_vm)->AttachCurrentThread(g_vm, &env, NULL) != 0)
+			return NULL;
+		*did_attach = 1;
+	}
+	return env;
+}
+
+static void event_cb(ChiakiEvent *event, void *user)
+{
+	Bridge *b = user;
+	int did_attach;
+	JNIEnv *env = attach(&did_attach);
+	if(!env)
+		return;
+	switch(event->type)
+	{
+		case CHIAKI_EVENT_CONNECTED:
+			(*env)->CallVoidMethod(env, b->listener, b->on_connected);
+			break;
+		case CHIAKI_EVENT_LOGIN_PIN_REQUEST:
+			(*env)->CallVoidMethod(env, b->listener, b->on_pin, (jboolean)event->login_pin_request.pin_incorrect);
+			break;
+		case CHIAKI_EVENT_QUIT:
+		{
+			char msg[300];
+			snprintf(msg, sizeof(msg), "%s%s%s", chiaki_quit_reason_string(event->quit.reason),
+					event->quit.reason_str ? ": " : "", event->quit.reason_str ? event->quit.reason_str : "");
+			jstring jmsg = (*env)->NewStringUTF(env, msg);
+			(*env)->CallVoidMethod(env, b->listener, b->on_quit, (jint)event->quit.reason, jmsg);
+			(*env)->DeleteLocalRef(env, jmsg);
+			break;
+		}
+		default:
+			break;
+	}
+	if((*env)->ExceptionCheck(env))
+		(*env)->ExceptionClear(env);
+	if(did_attach)
+		(*g_vm)->DetachCurrentThread(g_vm);
+}
+
+static int unhex(const char *s, uint8_t *out, size_t len)
+{
+	for(size_t i = 0; i < len; i++)
+	{
+		unsigned int v;
+		if(sscanf(s + i * 2, "%2x", &v) != 1)
+			return 0;
+		out[i] = (uint8_t)v;
+	}
+	return 1;
+}
+
+/**
+ * Spustí reláciu. resolution: 720 alebo 1080. Vráti handle (0 = chyba).
+ */
+JNIEXPORT jlong JNICALL FN(sessionStart)(JNIEnv *env, jclass cls, jstring host_str, jstring regist_key_hex,
+		jstring morning_hex, jint resolution, jobject surface, jobject listener)
+{
+	ensure_lib();
+	Bridge *b = calloc(1, sizeof(Bridge));
+	if(!b)
+		return 0;
+	b->log = new_log();
+
+	ChiakiConnectInfo ci;
+	memset(&ci, 0, sizeof(ci));
+	ci.ps5 = true;
+	const char *host = (*env)->GetStringUTFChars(env, host_str, NULL);
+	b->host = strdup(host);
+	(*env)->ReleaseStringUTFChars(env, host_str, host);
+	ci.host = b->host;
+
+	const char *kh = (*env)->GetStringUTFChars(env, regist_key_hex, NULL);
+	const char *mh = (*env)->GetStringUTFChars(env, morning_hex, NULL);
+	int ok = strlen(kh) == CHIAKI_SESSION_AUTH_SIZE * 2 && strlen(mh) == sizeof(ci.morning) * 2
+		&& unhex(kh, (uint8_t *)ci.regist_key, CHIAKI_SESSION_AUTH_SIZE)
+		&& unhex(mh, ci.morning, sizeof(ci.morning));
+	(*env)->ReleaseStringUTFChars(env, regist_key_hex, kh);
+	(*env)->ReleaseStringUTFChars(env, morning_hex, mh);
+	if(!ok)
+	{
+		__android_log_print(ANDROID_LOG_ERROR, TAG, "Neplatný registračný kľúč");
+		free(b->host); free(b->log); free(b);
+		return 0;
+	}
+
+	if(resolution >= 1080)
+	{
+		chiaki_connect_video_profile_preset(&ci.video_profile, CHIAKI_VIDEO_RESOLUTION_PRESET_1080p, CHIAKI_VIDEO_FPS_PRESET_30);
+		ci.video_profile.codec = CHIAKI_CODEC_H265;
+	}
+	else
+	{
+		chiaki_connect_video_profile_preset(&ci.video_profile, CHIAKI_VIDEO_RESOLUTION_PRESET_720p, CHIAKI_VIDEO_FPS_PRESET_30);
+		ci.video_profile.codec = CHIAKI_CODEC_H264;
+	}
+	ci.video_profile_auto_downgrade = true;
+	ci.enable_keyboard = false;
+	ci.enable_dualsense = false;
+
+	if(android_chiaki_video_decoder_init(&b->decoder, b->log, (int32_t)ci.video_profile.width,
+			(int32_t)ci.video_profile.height, ci.video_profile.codec) != CHIAKI_ERR_SUCCESS)
+	{
+		free(b->host); free(b->log); free(b);
+		return 0;
+	}
+	android_chiaki_video_decoder_set_surface(&b->decoder, env, surface);
+
+	ChiakiErrorCode err = chiaki_session_init(&b->session, &ci, b->log);
+	if(err != CHIAKI_ERR_SUCCESS)
+	{
+		__android_log_print(ANDROID_LOG_ERROR, TAG, "chiaki_session_init: %s", chiaki_error_string(err));
+		android_chiaki_video_decoder_fini(&b->decoder);
+		free(b->host); free(b->log); free(b);
+		return 0;
+	}
+
+	b->listener = (*env)->NewGlobalRef(env, listener);
+	jclass lc = (*env)->GetObjectClass(env, listener);
+	b->on_connected = (*env)->GetMethodID(env, lc, "onConnected", "()V");
+	b->on_quit = (*env)->GetMethodID(env, lc, "onQuit", "(ILjava/lang/String;)V");
+	b->on_pin = (*env)->GetMethodID(env, lc, "onLoginPinRequest", "(Z)V");
+
+	chiaki_session_set_event_cb(&b->session, event_cb, b);
+	chiaki_session_set_video_sample_cb(&b->session, android_chiaki_video_decoder_video_sample, &b->decoder);
+	// Zvuk zámerne nenastavujeme – prehrávať sa nebude.
+
+	err = chiaki_session_start(&b->session);
+	if(err != CHIAKI_ERR_SUCCESS)
+	{
+		__android_log_print(ANDROID_LOG_ERROR, TAG, "chiaki_session_start: %s", chiaki_error_string(err));
+		chiaki_session_fini(&b->session);
+		android_chiaki_video_decoder_fini(&b->decoder);
+		(*env)->DeleteGlobalRef(env, b->listener);
+		free(b->host); free(b->log); free(b);
+		return 0;
+	}
+	return (jlong)(intptr_t)b;
+}
+
+JNIEXPORT void JNICALL FN(sessionStop)(JNIEnv *env, jclass cls, jlong handle)
+{
+	Bridge *b = (Bridge *)(intptr_t)handle;
+	if(!b)
+		return;
+	chiaki_session_stop(&b->session);
+	chiaki_session_join(&b->session);
+	chiaki_session_fini(&b->session);
+	android_chiaki_video_decoder_fini(&b->decoder);
+	(*env)->DeleteGlobalRef(env, b->listener);
+	free(b->host);
+	free(b->log);
+	free(b);
+}
+
+JNIEXPORT void JNICALL FN(setLoginPin)(JNIEnv *env, jclass cls, jlong handle, jstring pin_str)
+{
+	Bridge *b = (Bridge *)(intptr_t)handle;
+	if(!b)
+		return;
+	const char *pin = (*env)->GetStringUTFChars(env, pin_str, NULL);
+	chiaki_session_set_login_pin(&b->session, (const uint8_t *)pin, strlen(pin));
+	(*env)->ReleaseStringUTFChars(env, pin_str, pin);
+}
