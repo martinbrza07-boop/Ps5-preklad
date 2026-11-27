@@ -45,6 +45,11 @@ class Prefs(ctx: Context) {
         get() = int("rate", 115)
         set(v) = setInt("rate", v)
 
+    /** Hlasitosť dabingu v % (100 = pôvodná, až 200 = zosilnený). */
+    var dubVolume: Int
+        get() = int("dubVolume", 100)
+        set(v) = setInt("dubVolume", v)
+
     /** Výška písma titulkov na TV v pixeloch (pri 1080p). */
     var fontSize: Int
         get() = int("fontSize", 46)

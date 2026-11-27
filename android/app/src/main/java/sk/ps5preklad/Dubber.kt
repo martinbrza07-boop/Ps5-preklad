@@ -133,6 +133,8 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
         if (!ok) return
         val f = File(audioDir, "$id.wav")
         if (gender == 'm') deepen(f)
+        val vol = prefs.dubVolume
+        if (vol != 100) applyGain(f, vol / 100f)
         if (toTv) onTvAudioReady?.invoke(id, f.name) else main.post { playOnPhone(f) }
     }
 
@@ -164,6 +166,37 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
             }
         } catch (e: Exception) {
             Log.w(TAG, "WAV sa nepodarilo upraviť", e)
+        }
+    }
+
+    /** Zosilní/zoslabí 16-bitové vzorky vo WAV (s orezaním, aby nepraskalo). */
+    private fun applyGain(f: File, gain: Float) {
+        try {
+            val bytes = f.readBytes()
+            if (bytes.size < 44 || String(bytes, 0, 4) != "RIFF") return
+            var pos = 12
+            var bits = 16
+            var dataStart = -1
+            while (pos + 8 <= bytes.size) {
+                val id = String(bytes, pos, 4)
+                val size = (bytes[pos + 4].toInt() and 0xff) or ((bytes[pos + 5].toInt() and 0xff) shl 8) or
+                    ((bytes[pos + 6].toInt() and 0xff) shl 16) or ((bytes[pos + 7].toInt() and 0xff) shl 24)
+                if (id == "fmt ") bits = (bytes[pos + 22].toInt() and 0xff) or ((bytes[pos + 23].toInt() and 0xff) shl 8)
+                if (id == "data") { dataStart = pos + 8; break }
+                if (size < 0) return
+                pos += 8 + size + (size and 1)
+            }
+            if (dataStart < 0 || bits != 16) return
+            var i = dataStart
+            while (i + 1 < bytes.size) {
+                val s = ((bytes[i].toInt() and 0xff) or (bytes[i + 1].toInt() shl 8)).toShort().toInt()
+                val v = (s * gain).toInt().coerceIn(-32768, 32767)
+                bytes[i] = (v and 0xff).toByte(); bytes[i + 1] = ((v shr 8) and 0xff).toByte()
+                i += 2
+            }
+            f.writeBytes(bytes)
+        } catch (e: Exception) {
+            Log.w(TAG, "Hlasitosť sa nepodarilo upraviť", e)
         }
     }
 

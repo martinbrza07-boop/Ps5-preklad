@@ -245,6 +245,7 @@ class MainActivity : Activity(), Engine.Ui {
             Engine.pushConfig()
         }
         k.note(c, "Televízor: hlas ide z reproduktorov TV. Telefón: napríklad do Bluetooth slúchadiel.")
+        k.slider(c, "Hlasitosť dabingu", 0, 200, prefs.dubVolume, " %") { prefs.dubVolume = it }
         k.slider(c, "Rýchlosť reči", 70, 200, prefs.rate, " %") { prefs.rate = it }
 
         k.label(c, "Hlas postáv")
