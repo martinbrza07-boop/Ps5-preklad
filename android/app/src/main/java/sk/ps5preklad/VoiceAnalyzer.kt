@@ -243,6 +243,18 @@ object VoiceAnalyzer {
                         }
                     }
                 }
+                // Ochrana pred chybou o oktávu nižšie: ak sedí aj polovičná perióda
+                // (dvakrát vyšší tón), je to skutočná výška hlasu.
+                if (tauFound > 0) {
+                    repeat(2) {
+                        val half = tauFound / 2
+                        if (half - 2 >= minLag) {
+                            var hm = half
+                            for (t in half - 2..half + 2) if (d[t] < d[hm]) hm = t
+                            if (d[hm] < d[tauFound] + 0.15f && d[hm] < 0.5f) tauFound = hm
+                        }
+                    }
+                }
                 if (tauFound in (minLag + 1) until maxLag) {
                     val a = d[tauFound - 1]; val b = d[tauFound]; val c = d[tauFound + 1]
                     val den = a + c - 2 * b
