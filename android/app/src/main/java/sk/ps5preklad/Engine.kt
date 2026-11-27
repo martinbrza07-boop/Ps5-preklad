@@ -76,6 +76,7 @@ object Engine {
     @Volatile private var lastGender: Char? = null
 
     fun publish(orig: String) {
+        val t0 = System.currentTimeMillis()
         worker.execute {
             val id = counter.incrementAndGet()
             val m = speakerRe.find(orig)
@@ -84,18 +85,25 @@ object Engine {
             val line = if (speaker != null) m!!.groupValues[2].trim() else orig
             val res = translator.translate(line, speaker)
 
-            // Rod: ručné nastavenie > zapamätaná postava > odhad AI > posledný známy.
+            // Hlas v hre: počkáme, kým zaznie aspoň kúsok repliky, a zmeriame jeho výšku.
+            val waited = System.currentTimeMillis() - t0
+            if (prefs.voiceMode == 0 && VoiceAnalyzer.receiving && waited < 450) Thread.sleep(450 - waited)
+            val voice = if (prefs.voiceMode == 0) VoiceAnalyzer.estimate() else null
+            if (voice != null) android.util.Log.i("Engine", "Hlas: ${voice.hz} Hz, ${voice.voicedFrames} rámcov → ${voice.gender}")
+
+            // Rod: ručné nastavenie > výška hlasu v hre > zapamätaná postava > odhad AI > posledný známy.
             val known = speakers()
             val nameKey = speaker?.let { normName(it) }
-            if (nameKey != null && res.gender != null && !known.containsKey(nameKey)) {
-                known[nameKey] = res.gender
+            val learned = voice?.gender ?: res.gender
+            if (nameKey != null && learned != null && !known.containsKey(nameKey)) {
+                known[nameKey] = learned
                 prefs.setSpeakers(known)
                 main.post { ui?.onSpeakersChanged() }
             }
             val gender = when (prefs.voiceMode) {
                 1 -> 'm'
                 2 -> 'f'
-                else -> (nameKey?.let { known[it] }) ?: res.gender ?: lastGender
+                else -> voice?.gender ?: (nameKey?.let { known[it] }) ?: res.gender ?: lastGender
             }
             if (gender != null) lastGender = gender
 
@@ -105,7 +113,8 @@ object Engine {
                 1 -> dubber.speakOnPhone(id, res.text, gender)
                 2 -> dubber.synthForTv(id, res.text, gender)
             }
-            val g = when (gender) { 'm' -> "♂ "; 'f' -> "♀ "; else -> "" }
+            val hz = if (voice != null && voice.hz > 0) " (${voice.hz} Hz)" else ""
+            val g = when (gender) { 'm' -> "♂$hz "; 'f' -> "♀$hz "; else -> "" }
             main.post { ui?.onSubtitle(orig, g + shown) }
         }
     }

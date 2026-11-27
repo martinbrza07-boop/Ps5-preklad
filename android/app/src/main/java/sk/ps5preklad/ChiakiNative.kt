@@ -12,6 +12,9 @@ object ChiakiNative {
         fun onConnected()
         fun onQuit(reason: Int, message: String?)
         fun onLoginPinRequest(incorrect: Boolean)
+        /** Zvuk z PS5 – volá sa z natívneho vlákna. */
+        fun onAudioHeader(channels: Int, rate: Int, frameSize: Int)
+        fun onAudioFrame(data: ByteArray)
     }
 
     /** Spárovanie s PS5. Vráti "OK|kľúč|morning|názov" alebo "ERR|správa". Blokuje (až 40 s). */

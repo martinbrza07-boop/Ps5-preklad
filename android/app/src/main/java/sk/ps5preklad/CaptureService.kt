@@ -154,6 +154,10 @@ class CaptureService : Service() {
             }
         }
 
+        override fun onAudioHeader(channels: Int, rate: Int, frameSize: Int) = VoiceAnalyzer.onHeader(channels, rate, frameSize)
+
+        override fun onAudioFrame(data: ByteArray) = VoiceAnalyzer.onFrame(data)
+
         override fun onLoginPinRequest(incorrect: Boolean) {
             val code = Engine.prefs.ps5Passcode
             if (code.isNotEmpty() && !incorrect) {

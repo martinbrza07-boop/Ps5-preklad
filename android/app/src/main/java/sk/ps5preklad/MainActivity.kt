@@ -249,7 +249,7 @@ class MainActivity : Activity(), Engine.Ui {
 
         k.label(c, "Hlas postáv")
         k.segmented(c, listOf("Automaticky", "Muž", "Žena"), prefs.voiceMode) { i -> prefs.voiceMode = i }
-        k.note(c, "Automaticky podľa mena v titulku (napr. „JOEL: …“) a s kľúčom Gemini aj podľa obsahu. Ťuknutím na postavu prepneš muž/žena.")
+        k.note(c, "Automaticky: aplikácia počúva hlas v hre a podľa jeho výšky pozná, či hovorí muž alebo žena. Keď hlas nie je počuť (hudba, šepot), pomôže meno postavy v titulku alebo Gemini.")
         speakerList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         c.addView(speakerList)
         rebuildSpeakers()
@@ -419,7 +419,7 @@ class MainActivity : Activity(), Engine.Ui {
     private fun showLog() {
         val text = try {
             val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "400", "-v", "time",
-                "ChiakiBridge:V", "CaptureService:V", "SubTranslator:V", "Dubber:V", "AndroidRuntime:E", "libc:F", "DEBUG:F", "*:S"))
+                "ChiakiBridge:V", "CaptureService:V", "SubTranslator:V", "Dubber:V", "VoiceAnalyzer:V", "Engine:V", "AndroidRuntime:E", "libc:F", "DEBUG:F", "*:S"))
             p.inputStream.bufferedReader().readText().ifBlank { "(záznam je prázdny)" }
         } catch (e: Exception) { "Záznam sa nepodarilo načítať: ${e.message}" }
         val tv = TextView(this).apply {
