@@ -58,12 +58,15 @@ object Engine {
     fun configMessage(): JSONObject = JSONObject()
         .put("type", "config")
         .put("fontSize", prefs.fontSize)
+        .put("pos", prefs.subPos)
         .put("dub", prefs.dub == 2)
 
     fun pushConfig() = server.broadcast(configMessage())
 
     fun status(text: String) = main.post { ui?.onStatus(text) }
-    fun preview(bmp: Bitmap, ocr: String) = main.post { ui?.onPreview(bmp, ocr) }
+    /** Posledná snímka z PS5 – ostane v náhľade aj po zastavení. */
+    @Volatile var lastFrame: Bitmap? = null
+    fun preview(bmp: Bitmap, ocr: String) { lastFrame = bmp; main.post { ui?.onPreview(bmp, ocr) } }
 
     /** Nová anglická replika – preloží ju, pošle do TV a nadabuje. */
     /** Meno hovoriaceho na začiatku titulku, napr. „JOEL: Poď sem.“ */

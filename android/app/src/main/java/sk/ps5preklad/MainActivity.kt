@@ -99,8 +99,6 @@ class MainActivity : Activity(), Engine.Ui {
         buildHero(root)
         buildLive(root)
         buildVoice(root)
-        buildRegion(root)
-        buildTv(root)
         buildAi(root)
         buildPairing(root)
 
@@ -161,13 +159,73 @@ class MainActivity : Activity(), Engine.Ui {
             }
         }
         c.addView(preview, k.lp(top = 6))
-        k.note(c, "Červený rámček = oblasť, z ktorej sa čítajú titulky.")
+        val legend = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        legend.addView(k.pill("▭ odtiaľto číta", RED), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = k.dp(8) })
+        legend.addView(k.pill("▭ tu ukáže preklad na TV", GREEN))
+        c.addView(legend, k.lp(top = 8))
+
         k.label(c, "Prečítané (anglicky)")
         ocrText = k.text("–", 14f, SUB)
         c.addView(ocrText)
         k.label(c, "Preklad")
         lastSub = k.text("–", 16f, TEXT, true)
         c.addView(lastSub)
+
+        k.label(c, "Odkiaľ čítať titulky (červený rámček)")
+        k.slider(c, "Horný okraj", 0, 95, prefs.top, " %") { prefs.top = it; redrawPreview() }
+        k.slider(c, "Dolný okraj", 5, 100, prefs.bottom, " %") { prefs.bottom = it; redrawPreview() }
+        k.slider(c, "Ľavý okraj", 0, 90, prefs.left, " %") { prefs.left = it; redrawPreview() }
+        k.slider(c, "Pravý okraj", 10, 100, prefs.right, " %") { prefs.right = it; redrawPreview() }
+
+        k.label(c, "Kde zobraziť preklad na TV (zelený rámček)")
+        k.slider(c, "Výška od spodku", 0, 85, prefs.subPos, " %") {
+            prefs.subPos = it; Engine.pushConfig(); redrawPreview()
+        }
+        k.slider(c, "Veľkosť písma", 24, 90, prefs.fontSize, " px") {
+            prefs.fontSize = it; Engine.pushConfig(); redrawPreview()
+        }
+        redrawPreview()
+    }
+
+    /** Nakreslí na poslednú snímku z PS5 oblasť čítania a miesto, kde sa ukáže preklad. */
+    private fun redrawPreview() {
+        val src = Engine.lastFrame
+        val w = src?.width ?: 640
+        val h = src?.height ?: 360
+        val bmp = if (src != null) src.copy(Bitmap.Config.ARGB_8888, true)
+        else Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF1D2533.toInt()) }
+        val cv = android.graphics.Canvas(bmp)
+        val p = prefs
+        val s = w / 640f
+        if (src == null) {
+            cv.drawText("Obraz z PS5 sa ukáže po spustení", w / 2f, h * 0.45f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = SUB; textSize = 20f * s; textAlign = android.graphics.Paint.Align.CENTER
+            })
+        }
+        // Oblasť čítania
+        cv.drawRect(w * p.left / 100f, h * p.top / 100f, w * p.right / 100f, h * p.bottom / 100f,
+            android.graphics.Paint().apply { color = RED; style = android.graphics.Paint.Style.STROKE; strokeWidth = 3f * s })
+        // Ukážka prekladu na TV (TV má 1080 px na výšku)
+        val scale = h / 1080f
+        val fontPx = p.fontSize * scale
+        val sample = "Ukážka českého titulku na TV"
+        val tp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE; textSize = fontPx
+            typeface = android.graphics.Typeface.DEFAULT_BOLD; textAlign = android.graphics.Paint.Align.CENTER
+        }
+        val tw = tp.measureText(sample)
+        val padX = 26f * scale; val padY = 10f * scale
+        val boxH = fontPx * 1.25f + padY * 2
+        val bottom = h - h * p.subPos / 100f - h * 0.0f
+        val top = bottom - boxH
+        val l = w / 2f - tw / 2 - padX; val r = w / 2f + tw / 2 + padX
+        val rr = 10f * scale
+        cv.drawRoundRect(l, top, r, bottom, rr, rr, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xB8000000.toInt() })
+        cv.drawRoundRect(l, top, r, bottom, rr, rr, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = GREEN; style = android.graphics.Paint.Style.STROKE; strokeWidth = 2.5f * s
+        })
+        cv.drawText(sample, w / 2f, bottom - padY - fontPx * 0.25f, tp)
+        preview.setImageBitmap(bmp)
     }
 
     private fun buildVoice(root: LinearLayout) {
@@ -195,24 +253,6 @@ class MainActivity : Activity(), Engine.Ui {
         speakerList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         c.addView(speakerList)
         rebuildSpeakers()
-    }
-
-    private fun buildRegion(root: LinearLayout) {
-        val c = k.card(root)
-        k.cardTitle(c, "🔲", "Oblasť titulkov")
-        k.note(c, "V percentách obrazu z PS5. Nastav tak, aby titulky boli v červenom rámčeku.")
-        k.slider(c, "Horný okraj", 0, 95, prefs.top, " %") { prefs.top = it }
-        k.slider(c, "Dolný okraj", 5, 100, prefs.bottom, " %") { prefs.bottom = it }
-        k.slider(c, "Ľavý okraj", 0, 90, prefs.left, " %") { prefs.left = it }
-        k.slider(c, "Pravý okraj", 10, 100, prefs.right, " %") { prefs.right = it }
-    }
-
-    private fun buildTv(root: LinearLayout) {
-        val c = k.card(root)
-        k.cardTitle(c, "📺", "Titulky na TV")
-        k.slider(c, "Veľkosť písma", 24, 90, prefs.fontSize, " px") {
-            prefs.fontSize = it; Engine.pushConfig()
-        }
     }
 
     private fun buildAi(root: LinearLayout) {
@@ -460,7 +500,7 @@ class MainActivity : Activity(), Engine.Ui {
     }
 
     override fun onPreview(bmp: Bitmap, ocr: String) {
-        preview.setImageBitmap(bmp)
+        redrawPreview()
         ocrText.text = ocr.ifEmpty { "(nič)" }
     }
 

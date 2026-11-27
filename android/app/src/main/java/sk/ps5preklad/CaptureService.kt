@@ -246,19 +246,12 @@ class CaptureService : Service() {
         handleText(text)
     }
 
-    /** Zmenšený celý obraz z PS5 s červeným rámčekom oblasti titulkov – na nastavenie oblasti. */
+    /** Zmenšený celý obraz z PS5 pre náhľad v aplikácii. */
     private fun fullPreview(g: GlFrameReader): Bitmap {
         val step = g.width / 640
         val (px, size) = g.read(0, 0, g.width, g.height, step)
         val pw = size[0]; val ph = size[1]
-        val bmp = Bitmap.createBitmap(px, pw, ph, Bitmap.Config.ARGB_8888).copy(Bitmap.Config.ARGB_8888, true)
-        val p = Engine.prefs
-        val paint = android.graphics.Paint().apply {
-            color = android.graphics.Color.RED; style = android.graphics.Paint.Style.STROKE; strokeWidth = 3f
-        }
-        android.graphics.Canvas(bmp).drawRect(
-            pw * p.left / 100f, ph * p.top / 100f, pw * p.right / 100f, ph * p.bottom / 100f, paint
-        )
+        val bmp = Bitmap.createBitmap(px, pw, ph, Bitmap.Config.ARGB_8888)
         return bmp
     }
 

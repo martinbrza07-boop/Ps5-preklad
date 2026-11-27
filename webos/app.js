@@ -27,6 +27,7 @@
     duck: load('duck', '0') === '1',
     audioMode: load('audioMode', 'webaudio'),
     fontSize: parseInt(load('font', '46'), 10) || 46,
+    pos: parseInt(load('pos', '7'), 10),
     dub: true
   };
 
@@ -44,7 +45,10 @@
 
   /* ---------- Titulky ---------- */
   var hideTimer = null;
-  function applyFont() { sub.style.fontSize = cfg.fontSize + 'px'; }
+  function applyFont() {
+    sub.style.fontSize = cfg.fontSize + 'px';
+    subWrap.style.bottom = (isNaN(cfg.pos) ? 7 : cfg.pos) + '%';
+  }
 
   function showSub(text, orig) {
     sub.textContent = text;
@@ -162,7 +166,9 @@
       } else if (m.type === 'audio') {
         enqueueAudio(m.url);
       } else if (m.type === 'config') {
-        if (m.fontSize) { cfg.fontSize = m.fontSize; save('font', String(cfg.fontSize)); applyFont(); }
+        if (m.fontSize) { cfg.fontSize = m.fontSize; save('font', String(cfg.fontSize)); }
+        if (typeof m.pos === 'number') { cfg.pos = m.pos; save('pos', String(cfg.pos)); }
+        applyFont();
         cfg.dub = m.dub !== false;
         if (!cfg.dub) stopAudio();
       }

@@ -50,6 +50,11 @@ class Prefs(ctx: Context) {
         get() = int("fontSize", 46)
         set(v) = setInt("fontSize", v)
 
+    /** Poloha titulkov na TV: vzdialenosť od spodného okraja v % výšky. */
+    var subPos: Int
+        get() = int("subPos", 7)
+        set(v) = setInt("subPos", v)
+
     /** Voliteľný kľúč pre AI preklad (Google Gemini). Prázdny = offline preklad. */
     var geminiKey: String
         get() = str("geminiKey", "")
