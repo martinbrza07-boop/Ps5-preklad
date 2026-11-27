@@ -270,6 +270,10 @@ class MainActivity : Activity(), Engine.Ui {
         k.label(c, "Kontrola rozpoznávania")
         c.addView(k.secondaryButton("🎧  Prehrať, čo počuje aplikácia (5 s)") { playCaptured() }, k.lp(top = 2))
         k.note(c, "Stlač počas rozhovoru v hre. Mal by si počuť zvuk hry (hlasy). Ak je tam ticho alebo šum, napíš mi.")
+        c.addView(k.secondaryButton("↺  Naučiť hlasy nanovo (nová hra)") {
+            VoiceAnalyzer.resetLearning(); prefs.setSpeakers(emptyMap()); rebuildSpeakers()
+            Toast.makeText(this, "Hranica hlasov sa naučí znova počas hrania.", Toast.LENGTH_SHORT).show()
+        }, k.lp(top = 8))
         speakerList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         c.addView(speakerList)
         rebuildSpeakers()
@@ -473,7 +477,7 @@ class MainActivity : Activity(), Engine.Ui {
             Toast.makeText(this, "Ešte nie je zachytených 5 sekúnd zvuku.", Toast.LENGTH_SHORT).show(); return
         }
         val e = VoiceAnalyzer.estimate(3000)
-        Toast.makeText(this, if (e.hz > 0) "Nameraná výška hlasu: ${e.hz} Hz" else "Hlas sa nepodarilo zmerať (${e.voicedFrames} rámcov)", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, if (e.hz > 0) "Nameraná výška hlasu: ${e.hz} Hz (hranica muž/žena: ${VoiceAnalyzer.threshold.toInt()} Hz)" else "Hlas sa nepodarilo zmerať (${e.voicedFrames} rámcov)", Toast.LENGTH_LONG).show()
         try {
             capturedPlayer?.release()
             capturedPlayer = android.media.MediaPlayer().apply {

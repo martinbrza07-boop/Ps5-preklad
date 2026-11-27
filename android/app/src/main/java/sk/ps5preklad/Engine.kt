@@ -115,7 +115,7 @@ object Engine {
             }
             val hz = when {
                 voice == null -> ""
-                voice.hz > 0 -> " (${voice.hz} Hz)"
+                voice.hz > 0 -> " (${voice.hz} Hz, hranica ${VoiceAnalyzer.threshold.toInt()})"
                 !VoiceAnalyzer.receiving -> " (zvuk nejde)"
                 else -> " (hlas nerozpoznaný)"
             }

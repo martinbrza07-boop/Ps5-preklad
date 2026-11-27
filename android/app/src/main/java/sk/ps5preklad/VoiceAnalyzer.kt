@@ -233,11 +233,44 @@ object VoiceAnalyzer {
         if (pitches.size < 4) return Estimate(null, 0, pitches.size)
         pitches.sort()
         val med = pitches[pitches.size / 2]
-        val g = when {
-            med < 160f -> 'm'
-            med > 175f -> 'f'
+        return Estimate(classify(med), med.toInt(), pitches.size)
+    }
+
+    // ---- Prispôsobivá hranica muž/žena ----
+    private val history = ArrayDeque<Float>()
+    @Volatile var threshold = 165f
+        private set
+
+    /**
+     * Hlasy v hrách bývajú upravené, takže pevná hranica nesedí. Z posledných replík
+     * sa hľadajú dve skupiny (nižšie a vyššie hlasy) a hranica je medzi nimi.
+     */
+    @Synchronized
+    private fun classify(hz: Float): Char? {
+        history.addLast(hz)
+        while (history.size > 40) history.removeFirst()
+        if (history.size >= 6) {
+            val logs = history.map { kotlin.math.ln(it) }.sorted()
+            var lo = logs.first(); var hi = logs.last()
+            repeat(15) {
+                val mid = (lo + hi) / 2
+                val a = logs.filter { it <= mid }; val b = logs.filter { it > mid }
+                if (a.isNotEmpty()) lo = a.average().toFloat()
+                if (b.isNotEmpty()) hi = b.average().toFloat()
+            }
+            val ratio = kotlin.math.exp(hi - lo)
+            // dve zreteľne odlišné skupiny (aspoň o ~20 %) → hranica medzi nimi
+            threshold = if (ratio > 1.2f) kotlin.math.exp((lo + hi) / 2) else 165f
+        }
+        val t = threshold
+        Log.i(TAG, "Výška ${hz.toInt()} Hz, hranica ${t.toInt()} Hz")
+        return when {
+            hz < t * 0.96f -> 'm'
+            hz > t * 1.04f -> 'f'
             else -> null
         }
-        return Estimate(g, med.toInt(), pitches.size)
     }
+
+    @Synchronized
+    fun resetLearning() { history.clear(); threshold = 165f }
 }
