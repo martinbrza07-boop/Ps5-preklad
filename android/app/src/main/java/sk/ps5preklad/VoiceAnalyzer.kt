@@ -188,7 +188,7 @@ object VoiceAnalyzer {
         if (energies.isEmpty()) return Estimate(null, 0, 0)
         val sorted = energies.sorted()
         val loud = sorted[(sorted.size * 0.9).toInt().coerceAtMost(sorted.size - 1)]
-        val thr = maxOf(loud * 0.35f, 0.002f)
+        val thr = maxOf(loud * 0.25f, 0.0015f)
         val pitches = ArrayList<Float>()
         val d = FloatArray(maxLag + 2)
         pos = 0
@@ -218,7 +218,30 @@ object VoiceAnalyzer {
                 if (tauFound < 0) {
                     var best = minLag
                     for (t in minLag until maxLag) if (d[t] < d[best]) best = t
-                    if (d[best] < 0.35f) tauFound = best
+                    if (d[best] < 0.45f) tauFound = best
+                }
+                if (tauFound < 0) {
+                    // Záloha: normalizovaná autokorelácia – tolerantnejšia k šumu a hudbe.
+                    var e0 = 0f
+                    for (i in pos until pos + frame) e0 += x[i] * x[i]
+                    var bestR = 0f
+                    val r = FloatArray(maxLag + 1)
+                    for (t in minLag..maxLag) {
+                        var num = 0f; var et = 0f
+                        for (i in pos until pos + frame) { num += x[i] * x[i + t]; et += x[i + t] * x[i + t] }
+                        val den = kotlin.math.sqrt(e0 * et)
+                        r[t] = if (den > 0f) num / den else 0f
+                        if (r[t] > bestR) bestR = r[t]
+                    }
+                    if (bestR > 0.3f) {
+                        // najkratšia perióda s takmer najlepšou zhodou (chráni pred chybou o oktávu nižšie)
+                        for (t in minLag + 1 until maxLag) {
+                            if (r[t] >= bestR * 0.85f && r[t] >= r[t - 1] && r[t] >= r[t + 1]) {
+                                d[t - 1] = 1f - r[t - 1]; d[t] = 1f - r[t]; d[t + 1] = 1f - r[t + 1]
+                                tauFound = t; break
+                            }
+                        }
+                    }
                 }
                 if (tauFound in (minLag + 1) until maxLag) {
                     val a = d[tauFound - 1]; val b = d[tauFound]; val c = d[tauFound + 1]
@@ -230,7 +253,7 @@ object VoiceAnalyzer {
             pos += hop; fi++
         }
         Log.i(TAG, "Odhad: hlasité rámce=$checked, s výškou=${pitches.size}, max hlasitosť=${"%.3f".format(loud)}")
-        if (pitches.size < 4) return Estimate(null, 0, pitches.size)
+        if (pitches.size < 3) return Estimate(null, 0, pitches.size)
         pitches.sort()
         val med = pitches[pitches.size / 2]
         return Estimate(classify(med), med.toInt(), pitches.size)
