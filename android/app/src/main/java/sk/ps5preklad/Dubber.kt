@@ -167,8 +167,7 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
         if (!ok) return
         val f = File(audioDir, "$id.wav")
         if (gender == 'm') deepen(f)
-        val vol = prefs.dubVolume
-        if (vol != 100) applyGain(f, vol / 100f)
+        applyGain(f, prefs.dubVolume / 100f)
         if (toTv) onTvAudioReady?.invoke(id, f.name) else main.post { playOnPhone(f) }
     }
 
@@ -221,15 +220,38 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
                 pos += 8 + size + (size and 1)
             }
             if (dataStart < 0 || bits != 16) return
-            var i = dataStart
-            while (i + 1 < bytes.size) {
-                val s = ((bytes[i].toInt() and 0xff) or (bytes[i + 1].toInt() shl 8)).toShort().toInt()
-                var x = s * gain / 32768f
-                val ax = kotlin.math.abs(x)
-                if (ax > 0.7f) x = kotlin.math.sign(x) * (0.7f + 0.3f * kotlin.math.tanh((ax - 0.7f) / 0.3f))
-                val v = (x * 32767f).toInt().coerceIn(-32768, 32767)
+            // Načítame vzorky (len samotné audio, bez prípadných chunkov za ním).
+            val count = (bytes.size - dataStart) / 2
+            val x = FloatArray(count)
+            for (k in 0 until count) {
+                val i = dataStart + k * 2
+                x[k] = ((bytes[i].toInt() and 0xff) or (bytes[i + 1].toInt() shl 8)).toShort() / 32768f
+            }
+            // 1) normalizácia na rovnakú úroveň, 2) zosilnenie, 3) plynulý obmedzovač (bez orezávania vĺn)
+            var peak = 0f
+            for (v in x) { val a2 = kotlin.math.abs(v); if (a2 > peak) peak = a2 }
+            if (peak < 1e-4f) return
+            val g = gain * (0.5f / peak).coerceAtMost(4f)
+            val ceiling = 0.92f
+            val attack = 0.5f                       // rýchle stíšenie špičky
+            val release = 1f - 1f / (0.08f * 24000) // pomalý návrat (~80 ms)
+            var env = 0f
+            // obmedzovač s krátkym „pohľadom dopredu“, aby stíšenie prišlo pred špičkou
+            val look = 48
+            val out = FloatArray(count)
+            for (k in 0 until count) {
+                var ahead = 0f
+                val end = minOf(count - 1, k + look)
+                if (k == 0) { for (j in 0..end) ahead = maxOf(ahead, kotlin.math.abs(x[j]) * g) }
+                else ahead = kotlin.math.abs(x[end]) * g
+                env = if (ahead > env) env + (ahead - env) * attack else env * release + ahead * (1 - release)
+                val red = if (env > ceiling) ceiling / env else 1f
+                out[k] = (x[k] * g * red).coerceIn(-1f, 1f)
+            }
+            for (k in 0 until count) {
+                val v = (out[k] * 32767f).toInt()
+                val i = dataStart + k * 2
                 bytes[i] = (v and 0xff).toByte(); bytes[i + 1] = ((v shr 8) and 0xff).toByte()
-                i += 2
             }
             f.writeBytes(bytes)
         } catch (e: Exception) {
