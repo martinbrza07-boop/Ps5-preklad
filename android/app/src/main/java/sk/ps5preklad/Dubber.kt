@@ -4,29 +4,40 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Český/slovenský dabing cez hlasový syntetizátor telefónu.
- *  - režim „telefón“: hovorí priamo z telefónu (napr. do Bluetooth slúchadiel)
- *    a počas reči automaticky stíši zvuk hry z Remote Play,
- *  - režim „TV“: vytvorí WAV súbor, ktorý si stiahne a prehrá televízor.
+ * Každá replika sa najprv vytvorí ako WAV súbor:
+ *  - režim „TV“: súbor si stiahne a prehrá televízor,
+ *  - režim „telefón“: prehrá ho telefón (napr. do Bluetooth slúchadiel).
+ * Mužský hlas: replika sa vytvorí rýchlejšie a prehrá pomalšie (zmenou vzorkovacej
+ * frekvencie vo WAV hlavičke) – hlas je tak hlbší, ale tempo ostane normálne.
+ * Funguje to s každým hlasom, aj keď telefón má len ženský.
  */
 class Dubber(private val ctx: Context, private val prefs: Prefs, private val audioDir: File) {
-    private val TAG = "Dubber"
+    companion object {
+        private const val TAG = "Dubber"
+        /** O koľko sa mužský hlas spomalí (= prehĺbi). 0.80 ≈ o 4 poltóny nižšie. */
+        private const val MALE_FACTOR = 0.80f
+    }
+
     private var tts: TextToSpeech? = null
     @Volatile var ready = false
         private set
     @Volatile var status = "Hlas sa pripravuje…"
         private set
     private var currentLang: String? = null
-    private val pending = AtomicInteger(0)
     private val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val attrs = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANT)
@@ -36,6 +47,10 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
         .setAudioAttributes(attrs)
         .setOnAudioFocusChangeListener { }
         .build()
+    private val main = Handler(Looper.getMainLooper())
+
+    /** id repliky → (rod, kam ide) */
+    private val jobs = ConcurrentHashMap<Long, Pair<Char?, Boolean>>()
 
     /** Zmena stavu hlasu (na zobrazenie v aplikácii). */
     var onStatus: ((String) -> Unit)? = null
@@ -55,24 +70,11 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
         }.also { t ->
             t.setAudioAttributes(attrs)
             t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(id: String?) {
-                    if (id?.startsWith("ph-") == true) am.requestAudioFocus(focus)
-                }
-                override fun onDone(id: String?) {
-                    if (id == null) return
-                    if (id.startsWith("ph-")) {
-                        if (pending.decrementAndGet() <= 0) { pending.set(0); am.abandonAudioFocusRequest(focus) }
-                    } else if (id.startsWith("tv-")) {
-                        val num = id.removePrefix("tv-").toLongOrNull() ?: return
-                        onTvAudioReady?.invoke(num, "$num.wav")
-                    }
-                }
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) { finished(id, true) }
                 @Deprecated("Deprecated in Java")
-                override fun onError(id: String?) { onDone(id) }
-                override fun onError(id: String?, errorCode: Int) { onDone(id) }
-                override fun onStop(id: String?, interrupted: Boolean) {
-                    if (id?.startsWith("ph-") == true) { pending.set(0); am.abandonAudioFocusRequest(focus) }
-                }
+                override fun onError(id: String?) { finished(id, false) }
+                override fun onError(id: String?, errorCode: Int) { finished(id, false) }
             })
         }
     }
@@ -88,7 +90,6 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
             status = "V telefóne chýba ${if (lang == "sk") "slovenský" else "český"} hlas – " +
                 "nainštaluj „Speech Services by Google“ a v nastaveniach prevodu textu na reč stiahni jazyk."
         } else {
-            // Vyber najkvalitnejší dostupný hlas pre jazyk (sieťové/neurónové hlasy majú vyššiu kvalitu).
             try {
                 val best = t.voices
                     ?.filter { it.locale.language == locale.language && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
@@ -103,34 +104,101 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
     }
 
     /** Dlhšie repliky sa čítajú o niečo rýchlejšie, aby dabing nezaostával. */
-    private fun rate(text: String): Float {
+    private fun rate(text: String, male: Boolean): Float {
         val boost = ((text.length - 60).coerceAtLeast(0) / 250f).coerceAtMost(0.25f)
-        return prefs.rate / 100f * (1f + boost)
+        var r = prefs.rate / 100f * (1f + boost)
+        // Mužský hlas sa potom prehrá pomalšie – vopred ho zrýchlime, aby tempo sedelo.
+        if (male) r /= MALE_FACTOR
+        return r
     }
 
-    /** Mužský hlas = nižší tón, ženský = mierne vyšší. */
-    private fun pitch(gender: Char?) = if (gender == 'm') 0.68f else 1.05f
+    fun speakOnPhone(id: Long, text: String, gender: Char? = null) = synth(id, text, gender, toTv = false)
 
-    /** Prečíta text v telefóne. Ak sa hromadia repliky, staršie preskočí, aby dabing nezaostával. */
-    fun speakOnPhone(id: Long, text: String, gender: Char? = null) {
+    fun synthForTv(id: Long, text: String, gender: Char? = null) = synth(id, text, gender, toTv = true)
+
+    private fun synth(id: Long, text: String, gender: Char?, toTv: Boolean) {
         val t = tts ?: return
         if (!ready) return
-        t.setSpeechRate(rate(text))
-        t.setPitch(pitch(gender))
-        val queued = pending.incrementAndGet()
-        val mode = if (queued > 2) { pending.set(1); TextToSpeech.QUEUE_FLUSH } else TextToSpeech.QUEUE_ADD
-        t.speak(text, mode, Bundle(), "ph-$id")
-    }
-
-    /** Vytvorí WAV súbor pre televízor. */
-    fun synthForTv(id: Long, text: String, gender: Char? = null) {
-        val t = tts ?: return
-        if (!ready) return
-        t.setSpeechRate(rate(text))
-        t.setPitch(pitch(gender))
+        val male = gender == 'm'
+        t.setSpeechRate(rate(text, male))
+        t.setPitch(1.0f)
         cleanup()
+        jobs[id] = gender to toTv
+        t.synthesizeToFile(text, Bundle(), File(audioDir, "$id.wav"), "u-$id")
+    }
+
+    private fun finished(utt: String?, ok: Boolean) {
+        val id = utt?.removePrefix("u-")?.toLongOrNull() ?: return
+        val (gender, toTv) = jobs.remove(id) ?: return
+        if (!ok) return
         val f = File(audioDir, "$id.wav")
-        t.synthesizeToFile(text, Bundle(), f, "tv-$id")
+        if (gender == 'm') deepen(f)
+        if (toTv) onTvAudioReady?.invoke(id, f.name) else main.post { playOnPhone(f) }
+    }
+
+    /** Zníži vzorkovaciu frekvenciu vo WAV hlavičke → prehrá sa pomalšie a hlbšie. */
+    private fun deepen(f: File) {
+        try {
+            RandomAccessFile(f, "rw").use { raf ->
+                val hdr = ByteArray(12)
+                raf.readFully(hdr)
+                if (String(hdr, 0, 4) != "RIFF" || String(hdr, 8, 4) != "WAVE") return
+                var pos = 12L
+                while (pos + 8 <= raf.length()) {
+                    raf.seek(pos)
+                    val idb = ByteArray(4); raf.readFully(idb)
+                    val size = Integer.reverseBytes(raf.readInt()).toLong() and 0xffffffffL
+                    if (String(idb) == "fmt ") {
+                        raf.seek(pos + 8 + 4)
+                        val rate = Integer.reverseBytes(raf.readInt())
+                        val byteRate = Integer.reverseBytes(raf.readInt())
+                        val newRate = (rate * MALE_FACTOR).toInt()
+                        val newByteRate = (byteRate.toLong() * newRate / rate).toInt()
+                        raf.seek(pos + 8 + 4)
+                        raf.writeInt(Integer.reverseBytes(newRate))
+                        raf.writeInt(Integer.reverseBytes(newByteRate))
+                        return
+                    }
+                    pos += 8 + size + (size and 1)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "WAV sa nepodarilo upraviť", e)
+        }
+    }
+
+    // ---------- Prehrávanie v telefóne ----------
+
+    private val phoneQueue = ArrayDeque<File>()
+    private var player: MediaPlayer? = null
+
+    private fun playOnPhone(f: File) {
+        phoneQueue.addLast(f)
+        while (phoneQueue.size > 1) phoneQueue.removeFirst()
+        if (player == null) playNextOnPhone()
+    }
+
+    private fun playNextOnPhone() {
+        val f = phoneQueue.removeFirstOrNull()
+        if (f == null) {
+            am.abandonAudioFocusRequest(focus)
+            return
+        }
+        am.requestAudioFocus(focus)
+        try {
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(attrs)
+            mp.setDataSource(f.absolutePath)
+            mp.setOnCompletionListener { it.release(); player = null; playNextOnPhone() }
+            mp.setOnErrorListener { p, _, _ -> p.release(); player = null; playNextOnPhone(); true }
+            mp.prepare()
+            mp.start()
+            player = mp
+        } catch (e: Exception) {
+            Log.w(TAG, "Prehrávanie zlyhalo", e)
+            player = null
+            playNextOnPhone()
+        }
     }
 
     private fun cleanup() {
@@ -141,7 +209,11 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
 
     fun stop() {
         tts?.stop()
-        pending.set(0)
-        am.abandonAudioFocusRequest(focus)
+        main.post {
+            phoneQueue.clear()
+            try { player?.stop(); player?.release() } catch (_: Exception) {}
+            player = null
+            am.abandonAudioFocusRequest(focus)
+        }
     }
 }
