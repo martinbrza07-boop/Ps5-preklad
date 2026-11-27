@@ -25,4 +25,6 @@ set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
 add_subdirectory(${CHIAKI_DIR} chiaki-build)
 
 add_library(ps5bridge SHARED bridge.c video-decoder.c video-decoder.h)
+# Musí sa zhodovať s knižnicou, inak má ChiakiSession inú veľkosť a aplikácia spadne.
+target_compile_definitions(ps5bridge PRIVATE CHIAKI_LIB_ENABLE_MBEDTLS)
 target_link_libraries(ps5bridge chiaki-lib log mediandk android)
