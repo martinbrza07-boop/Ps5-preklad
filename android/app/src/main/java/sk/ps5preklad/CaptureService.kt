@@ -53,6 +53,8 @@ class CaptureService : Service() {
     private var lastSig: IntArray? = null
     private var lastOcr = ""
     private var candidate: String? = null
+    /** Kedy sa aktuálny titulok prvýkrát objavil (na meranie hlasu len z tejto repliky). */
+    private var candidateSince = 0L
     private var candCount = 0
     private var lastEmitted: String? = null
     private var emptyCount = 0
@@ -313,13 +315,14 @@ class CaptureService : Service() {
             if (text.length > c.length) candidate = text
         } else {
             candidate = text; candCount = 1
+            candidateSince = System.currentTimeMillis()
         }
         if (candCount == 2) {
             val best = candidate ?: text
             val le = lastEmitted
             if (le == null || similarity(le, best) < 0.8) {
                 lastEmitted = best
-                Engine.publish(best)
+                Engine.publish(best, candidateSince)
             }
         }
     }

@@ -75,8 +75,7 @@ object Engine {
     /** Posledný známy rod (pre repliky bez mena a bez AI). */
     @Volatile private var lastGender: Char? = null
 
-    fun publish(orig: String) {
-        val t0 = System.currentTimeMillis()
+    fun publish(orig: String, appearedAt: Long = System.currentTimeMillis()) {
         worker.execute {
             val id = counter.incrementAndGet()
             val m = speakerRe.find(orig)
@@ -86,9 +85,15 @@ object Engine {
             val res = translator.translate(line, speaker)
 
             // Hlas v hre: počkáme, kým zaznie aspoň kúsok repliky, a zmeriame jeho výšku.
-            val waited = System.currentTimeMillis() - t0
-            if (prefs.voiceMode == 0 && VoiceAnalyzer.receiving && waited < 450) Thread.sleep(450 - waited)
-            val voice = if (prefs.voiceMode == 0) VoiceAnalyzer.estimate() else null
+            // Meriame len zvuk od objavenia titulku (nie predchádzajúcu repliku inej postavy).
+            // Počkáme, kým replika znie aspoň ~0,9 s.
+            val auto = prefs.voiceMode == 0 && VoiceAnalyzer.receiving
+            if (auto) {
+                val wait = appearedAt + 900 - System.currentTimeMillis()
+                if (wait > 0) Thread.sleep(wait)
+            }
+            val since = (System.currentTimeMillis() - appearedAt + 100).toInt().coerceIn(700, 2500)
+            val voice = if (auto) VoiceAnalyzer.estimate(since) else null
             if (voice != null) android.util.Log.i("Engine", "Hlas: ${voice.hz} Hz, ${voice.voicedFrames} rámcov → ${voice.gender}")
 
             // Rod: ručné nastavenie > výška hlasu v hre > zapamätaná postava > odhad AI > posledný známy.
