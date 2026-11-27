@@ -36,7 +36,7 @@ class CaptureService : Service() {
         private const val CHANNEL = "preklad"
         private const val NOTIF_ID = 1
         private const val TAG = "CaptureService"
-        private const val INTERVAL_MS = 250L
+        private const val INTERVAL_MS = 200L
         private const val RETRY_MS = 8000L
     }
 

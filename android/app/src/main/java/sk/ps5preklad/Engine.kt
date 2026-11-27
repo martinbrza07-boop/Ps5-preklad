@@ -31,6 +31,7 @@ object Engine {
         fun onSubtitle(orig: String, translated: String) {}
         fun onPreview(bmp: Bitmap, ocr: String) {}
         fun onClients(count: Int) {}
+        fun onSpeakersChanged() {}
     }
     @Volatile var ui: Ui? = null
 
@@ -65,18 +66,50 @@ object Engine {
     fun preview(bmp: Bitmap, ocr: String) = main.post { ui?.onPreview(bmp, ocr) }
 
     /** Nová anglická replika – preloží ju, pošle do TV a nadabuje. */
+    /** Meno hovoriaceho na začiatku titulku, napr. „JOEL: Poď sem.“ */
+    private val speakerRe = Regex("^([A-Za-z][A-Za-z0-9 .'\\-]{0,23}?)\\s*[:：]\\s+(.+)$")
+
+    /** Posledný známy rod (pre repliky bez mena a bez AI). */
+    @Volatile private var lastGender: Char? = null
+
     fun publish(orig: String) {
         worker.execute {
             val id = counter.incrementAndGet()
-            val tr = translator.translate(orig)
-            server.broadcast(JSONObject().put("type", "sub").put("id", id).put("text", tr).put("orig", orig))
-            when (prefs.dub) {
-                1 -> dubber.speakOnPhone(id, tr)
-                2 -> dubber.synthForTv(id, tr)
+            val m = speakerRe.find(orig)
+            val rawName = m?.groupValues?.get(1)?.trim()
+            val speaker = rawName?.takeIf { it.split(" ").size <= 3 && it.any { c -> c.isLetter() } }
+            val line = if (speaker != null) m!!.groupValues[2].trim() else orig
+            val res = translator.translate(line, speaker)
+
+            // Rod: ručné nastavenie > zapamätaná postava > odhad AI > posledný známy.
+            val known = speakers()
+            val nameKey = speaker?.let { normName(it) }
+            if (nameKey != null && res.gender != null && !known.containsKey(nameKey)) {
+                known[nameKey] = res.gender
+                prefs.setSpeakers(known)
+                main.post { ui?.onSpeakersChanged() }
             }
-            main.post { ui?.onSubtitle(orig, tr) }
+            val gender = when (prefs.voiceMode) {
+                1 -> 'm'
+                2 -> 'f'
+                else -> (nameKey?.let { known[it] }) ?: res.gender ?: lastGender
+            }
+            if (gender != null) lastGender = gender
+
+            val shown = if (speaker != null) "$speaker: ${res.text}" else res.text
+            server.broadcast(JSONObject().put("type", "sub").put("id", id).put("text", shown).put("orig", orig))
+            when (prefs.dub) {
+                1 -> dubber.speakOnPhone(id, res.text, gender)
+                2 -> dubber.synthForTv(id, res.text, gender)
+            }
+            val g = when (gender) { 'm' -> "♂ "; 'f' -> "♀ "; else -> "" }
+            main.post { ui?.onSubtitle(orig, g + shown) }
         }
     }
+
+    fun normName(n: String) = n.trim().lowercase().replaceFirstChar { it.uppercase() }
+
+    fun speakers(): MutableMap<String, Char> = prefs.speakers()
 
     /** Titulky z obrazovky zmizli. */
     fun clear() {

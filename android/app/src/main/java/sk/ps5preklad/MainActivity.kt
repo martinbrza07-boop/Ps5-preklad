@@ -32,6 +32,7 @@ class MainActivity : Activity(), Engine.Ui {
     private lateinit var pairInfo: TextView
     private lateinit var accountEdit: EditText
     private lateinit var hostEdit: EditText
+    private lateinit var speakerList: LinearLayout
     private var clients = 0
 
     private val prefs get() = Engine.prefs
@@ -141,6 +142,18 @@ class MainActivity : Activity(), Engine.Ui {
         note("Z televízora: český hlas ide z reproduktorov TV. Z telefónu: napríklad do Bluetooth slúchadiel.")
         slider(root, "Rýchlosť reči", 70, 200, prefs.rate, suffix = " %") { prefs.rate = it }
 
+        header("Hlasy postáv (muž / žena)")
+        note("Automaticky: rod sa určí podľa mena v titulku (napr. „JOEL: …“) a s kľúčom Gemini aj podľa obsahu repliky. Mužský hlas je nižší tón českého hlasu telefónu.")
+        radio(root, listOf("Automaticky", "Vždy mužský hlas", "Vždy ženský hlas"), prefs.voiceMode) { i -> prefs.voiceMode = i }
+        note("Zapamätané postavy – ťuknutím prepneš muž/žena:")
+        speakerList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(speakerList)
+        root.addView(Button(this).apply {
+            text = "Zabudnúť všetky postavy"
+            setOnClickListener { prefs.setSpeakers(emptyMap()); rebuildSpeakers() }
+        })
+        rebuildSpeakers()
+
         header("Titulky na TV")
         slider(root, "Veľkosť písma", 24, 90, prefs.fontSize, suffix = " px") {
             prefs.fontSize = it; Engine.pushConfig()
@@ -158,7 +171,7 @@ class MainActivity : Activity(), Engine.Ui {
         }
         root.addView(key)
         val model = EditText(this).apply {
-            hint = "Model (predvolený gemini-2.5-flash)"; setText(prefs.geminiModel); setSingleLine()
+            hint = "Model (predvolený ${Prefs.DEFAULT_MODEL})"; setText(prefs.geminiModel); setSingleLine()
         }
         root.addView(model)
         root.addView(Button(this).apply {
@@ -366,6 +379,29 @@ class MainActivity : Activity(), Engine.Ui {
     override fun onPreview(bmp: Bitmap, ocr: String) {
         preview.setImageBitmap(bmp)
         ocrText.text = "Prečítané: " + ocr.ifEmpty { "(nič)" }
+    }
+
+    override fun onSpeakersChanged() = rebuildSpeakers()
+
+    private fun rebuildSpeakers() {
+        speakerList.removeAllViews()
+        val map = prefs.speakers()
+        if (map.isEmpty()) {
+            speakerList.addView(TextView(this).apply { text = "(zatiaľ žiadne)"; alpha = 0.6f })
+            return
+        }
+        for ((name, g) in map) {
+            speakerList.addView(Button(this).apply {
+                text = (if (g == 'm') "♂ " else "♀ ") + name + (if (g == 'm') "  (muž)" else "  (žena)")
+                isAllCaps = false
+                setOnClickListener {
+                    val m = prefs.speakers()
+                    m[name] = if (m[name] == 'm') 'f' else 'm'
+                    prefs.setSpeakers(m)
+                    rebuildSpeakers()
+                }
+            })
+        }
     }
 
     override fun onClients(count: Int) {

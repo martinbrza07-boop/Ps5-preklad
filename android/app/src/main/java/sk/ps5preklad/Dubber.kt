@@ -102,23 +102,32 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
         onStatus?.invoke(status)
     }
 
-    private fun rate() = prefs.rate / 100f
+    /** Dlhšie repliky sa čítajú o niečo rýchlejšie, aby dabing nezaostával. */
+    private fun rate(text: String): Float {
+        val boost = ((text.length - 60).coerceAtLeast(0) / 250f).coerceAtMost(0.25f)
+        return prefs.rate / 100f * (1f + boost)
+    }
+
+    /** Mužský hlas = nižší tón, ženský = mierne vyšší. */
+    private fun pitch(gender: Char?) = if (gender == 'm') 0.68f else 1.05f
 
     /** Prečíta text v telefóne. Ak sa hromadia repliky, staršie preskočí, aby dabing nezaostával. */
-    fun speakOnPhone(id: Long, text: String) {
+    fun speakOnPhone(id: Long, text: String, gender: Char? = null) {
         val t = tts ?: return
         if (!ready) return
-        t.setSpeechRate(rate())
+        t.setSpeechRate(rate(text))
+        t.setPitch(pitch(gender))
         val queued = pending.incrementAndGet()
         val mode = if (queued > 2) { pending.set(1); TextToSpeech.QUEUE_FLUSH } else TextToSpeech.QUEUE_ADD
         t.speak(text, mode, Bundle(), "ph-$id")
     }
 
     /** Vytvorí WAV súbor pre televízor. */
-    fun synthForTv(id: Long, text: String) {
+    fun synthForTv(id: Long, text: String, gender: Char? = null) {
         val t = tts ?: return
         if (!ready) return
-        t.setSpeechRate(rate())
+        t.setSpeechRate(rate(text))
+        t.setPitch(pitch(gender))
         cleanup()
         val f = File(audioDir, "$id.wav")
         t.synthesizeToFile(text, Bundle(), f, "tv-$id")

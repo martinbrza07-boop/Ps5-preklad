@@ -4,6 +4,11 @@ import android.content.Context
 
 /** Nastavenia aplikácie uložené v telefóne. */
 class Prefs(ctx: Context) {
+    companion object {
+        /** Rýchly a lacný model s vyšším bezplatným limitom. */
+        const val DEFAULT_MODEL = "gemini-flash-lite-latest"
+    }
+
     private val p = ctx.getSharedPreferences("nastavenia", Context.MODE_PRIVATE)
 
     private fun int(key: String, def: Int) = p.getInt(key, def)
@@ -50,7 +55,7 @@ class Prefs(ctx: Context) {
         get() = str("geminiKey", "")
         set(v) = setStr("geminiKey", v.trim())
     var geminiModel: String
-        get() = str("geminiModel", "gemini-2.5-flash")
+        get() = str("geminiModel", DEFAULT_MODEL).let { if (it == "gemini-2.5-flash") DEFAULT_MODEL else it }
         set(v) = setStr("geminiModel", v.trim())
 
     // ---- Spojenie s PS5 ----
@@ -80,6 +85,27 @@ class Prefs(ctx: Context) {
         set(v) = setInt("resolution", v)
 
     val paired: Boolean get() = registKey.isNotEmpty() && morning.isNotEmpty() && ps5Host.isNotEmpty()
+
+    // ---- Hlasy postáv ----
+    /** 0 = automaticky, 1 = vždy muž, 2 = vždy žena */
+    var voiceMode: Int
+        get() = int("voiceMode", 0)
+        set(v) = setInt("voiceMode", v)
+
+    /** Zapamätané postavy: meno → 'm' alebo 'f'. */
+    fun speakers(): MutableMap<String, Char> {
+        val out = linkedMapOf<String, Char>()
+        try {
+            val o = org.json.JSONObject(str("speakers", "{}"))
+            for (k in o.keys()) o.optString(k).firstOrNull()?.let { out[k] = it }
+        } catch (_: Exception) {}
+        return out
+    }
+    fun setSpeakers(m: Map<String, Char>) {
+        val o = org.json.JSONObject()
+        for ((k, v) in m) o.put(k, v.toString())
+        setStr("speakers", o.toString())
+    }
 
     /** Názov hry – pomáha AI prekladu s menami a kontextom. */
     var gameName: String

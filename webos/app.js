@@ -72,8 +72,8 @@
   function enqueueAudio(url) {
     if (!cfg.dub) return;
     queue.push(url);
-    // Ak dabing zaostáva, staré repliky zahodíme.
-    while (queue.length > 2) queue.shift();
+    // Ak dabing zaostáva, staré repliky zahodíme – čaká najviac jedna, tá najnovšia.
+    while (queue.length > 1) queue.shift();
     if (!playing) playNext();
   }
 
