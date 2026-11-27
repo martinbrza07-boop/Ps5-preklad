@@ -103,7 +103,7 @@ object Engine {
             val gender = when (prefs.voiceMode) {
                 1 -> 'm'
                 2 -> 'f'
-                else -> voice?.gender ?: (nameKey?.let { known[it] }) ?: res.gender ?: lastGender
+                else -> voice?.gender ?: (nameKey?.let { known[it] }) ?: res.gender
             }
             if (gender != null) lastGender = gender
 
@@ -113,8 +113,13 @@ object Engine {
                 1 -> dubber.speakOnPhone(id, res.text, gender)
                 2 -> dubber.synthForTv(id, res.text, gender)
             }
-            val hz = if (voice != null && voice.hz > 0) " (${voice.hz} Hz)" else ""
-            val g = when (gender) { 'm' -> "♂$hz "; 'f' -> "♀$hz "; else -> "" }
+            val hz = when {
+                voice == null -> ""
+                voice.hz > 0 -> " (${voice.hz} Hz)"
+                !VoiceAnalyzer.receiving -> " (zvuk nejde)"
+                else -> " (hlas nerozpoznaný)"
+            }
+            val g = when (gender) { 'm' -> "♂$hz "; 'f' -> "♀$hz "; else -> "?$hz " }
             main.post { ui?.onSubtitle(orig, g + shown) }
         }
     }

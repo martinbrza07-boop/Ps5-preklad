@@ -44,6 +44,8 @@ class MainActivity : Activity(), Engine.Ui {
     private lateinit var hostEdit: EditText
     private lateinit var speakerList: LinearLayout
     private lateinit var aiState: TextView
+    private lateinit var maleState: TextView
+    private lateinit var maleBtn: TextView
     private var clients = 0
     private var connected = false
 
@@ -66,6 +68,7 @@ class MainActivity : Activity(), Engine.Ui {
     override fun onResume() {
         super.onResume()
         Engine.ui = this
+        Engine.dubber.initMale()
         clients = Engine.server.clientCount
         accountEdit.setText(prefs.accountId)
         if (!CaptureService.running) connected = false
@@ -245,12 +248,23 @@ class MainActivity : Activity(), Engine.Ui {
             Engine.pushConfig()
         }
         k.note(c, "Televízor: hlas ide z reproduktorov TV. Telefón: napríklad do Bluetooth slúchadiel.")
-        k.slider(c, "Hlasitosť dabingu", 0, 200, prefs.dubVolume, " %") { prefs.dubVolume = it }
+        k.slider(c, "Hlasitosť dabingu", 0, 500, prefs.dubVolume, " %") { prefs.dubVolume = it }
         k.slider(c, "Rýchlosť reči", 70, 200, prefs.rate, " %") { prefs.rate = it }
 
         k.label(c, "Hlas postáv")
         k.segmented(c, listOf("Automaticky", "Muž", "Žena"), prefs.voiceMode) { i -> prefs.voiceMode = i }
         k.note(c, "Automaticky: aplikácia počúva hlas v hre a podľa jeho výšky pozná, či hovorí muž alebo žena. Keď hlas nie je počuť (hudba, šepot), pomôže meno postavy v titulku alebo Gemini.")
+        val mrow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        mrow.addView(k.text("Skutočný mužský hlas", 14.5f, TEXT), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        maleState = k.pill("", SUB)
+        mrow.addView(maleState)
+        c.addView(mrow, k.lp(top = 10))
+        maleBtn = k.secondaryButton("⬇  Stiahnuť mužský hlas (zadarmo, 80 MB)") {
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Dubber.MALE_ENGINE_URL)))
+            Toast.makeText(this, "Po stiahnutí súbor otvor a nainštaluj, potom ho raz spusti.", Toast.LENGTH_LONG).show()
+        }
+        c.addView(maleBtn, k.lp(top = 8))
+        k.note(c, "Bez neho sa mužský hlas robí prehĺbením ženského hlasu.")
         speakerList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         c.addView(speakerList)
         rebuildSpeakers()
@@ -365,6 +379,11 @@ class MainActivity : Activity(), Engine.Ui {
         if (::pairState.isInitialized) {
             if (prefs.paired) k.setPill(pairState, "✓ ${prefs.ps5Name}", GREEN)
             else k.setPill(pairState, "Nespárované", AMBER)
+        }
+        if (::maleState.isInitialized) {
+            val d = Engine.dubber
+            if (d.maleReady) { k.setPill(maleState, "Nainštalovaný", GREEN); maleBtn.visibility = View.GONE }
+            else { k.setPill(maleState, "Chýba", AMBER); maleBtn.visibility = View.VISIBLE }
         }
         if (::aiState.isInitialized) {
             if (prefs.geminiKey.isNotEmpty()) k.setPill(aiState, "Zapnuté", GREEN) else k.setPill(aiState, "Vypnuté", SUB)

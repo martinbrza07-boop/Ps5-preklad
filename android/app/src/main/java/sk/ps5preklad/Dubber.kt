@@ -30,7 +30,15 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
         private const val TAG = "Dubber"
         /** O koľko sa mužský hlas spomalí (= prehĺbi). 0.80 ≈ o 4 poltóny nižšie. */
         private const val MALE_FACTOR = 0.80f
+        /** Bezplatný offline český mužský hlas (Piper „Jirka“ cez sherpa-onnx). */
+        const val MALE_ENGINE = "com.k2fsa.sherpa.onnx.tts.engine"
+        const val MALE_ENGINE_URL = "https://huggingface.co/csukuangfj/sherpa-onnx-apk/resolve/main/tts-engine-new/1.10.25/sherpa-onnx-1.10.25-arm64-v8a-cs-tts-engine-vits-piper-cs_CZ-jirka-medium.apk"
     }
+
+    private var maleTts: TextToSpeech? = null
+    /** true = je nainštalovaný a pripravený skutočný mužský hlas. */
+    @Volatile var maleReady = false
+        private set
 
     private var tts: TextToSpeech? = null
     @Volatile var ready = false
@@ -69,13 +77,36 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
             }
         }.also { t ->
             t.setAudioAttributes(attrs)
-            t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(id: String?) {}
-                override fun onDone(id: String?) { finished(id, true) }
-                @Deprecated("Deprecated in Java")
-                override fun onError(id: String?) { finished(id, false) }
-                override fun onError(id: String?, errorCode: Int) { finished(id, false) }
-            })
+            t.setOnUtteranceProgressListener(progress)
+        }
+        initMale()
+    }
+
+    private val progress = object : UtteranceProgressListener() {
+        override fun onStart(id: String?) {}
+        override fun onDone(id: String?) { finished(id, true) }
+        @Deprecated("Deprecated in Java")
+        override fun onError(id: String?) { finished(id, false) }
+        override fun onError(id: String?, errorCode: Int) { finished(id, false) }
+    }
+
+    /** Ak je nainštalovaný mužský hlasový modul, pripraví ho. Dá sa volať opakovane. */
+    fun initMale() {
+        if (maleTts != null) return
+        val installed = try {
+            ctx.packageManager.getPackageInfo(MALE_ENGINE, 0); true
+        } catch (_: Exception) { false }
+        if (!installed) { maleReady = false; return }
+        maleTts = TextToSpeech(ctx.applicationContext, { st ->
+            maleReady = st == TextToSpeech.SUCCESS
+            if (maleReady) {
+                try { maleTts?.setLanguage(Locale("cs", "CZ")) } catch (_: Exception) {}
+            }
+            Log.i(TAG, "Mužský hlas: ${if (maleReady) "pripravený" else "nepodarilo sa spustiť"}")
+            onStatus?.invoke(if (maleReady) "Mužský hlas pripravený ✔" else status)
+        }, MALE_ENGINE).also { t ->
+            t.setAudioAttributes(attrs)
+            t.setOnUtteranceProgressListener(progress)
         }
     }
 
@@ -120,11 +151,14 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
         val t = tts ?: return
         if (!ready) return
         val male = gender == 'm'
-        t.setSpeechRate(rate(text, male))
-        t.setPitch(1.0f)
+        val real = male && maleReady && prefs.lang == "cs"
+        val engine = if (real) maleTts!! else t
+        // Skutočný mužský hlas netreba prehlbovať.
+        engine.setSpeechRate(rate(text, male && !real))
+        engine.setPitch(1.0f)
         cleanup()
-        jobs[id] = gender to toTv
-        t.synthesizeToFile(text, Bundle(), File(audioDir, "$id.wav"), "u-$id")
+        jobs[id] = (if (male && !real) 'm' else if (male) 'M' else gender) to toTv
+        engine.synthesizeToFile(text, Bundle(), File(audioDir, "$id.wav"), "u-$id")
     }
 
     private fun finished(utt: String?, ok: Boolean) {
@@ -169,7 +203,7 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
         }
     }
 
-    /** Zosilní/zoslabí 16-bitové vzorky vo WAV (s orezaním, aby nepraskalo). */
+    /** Zosilní/zoslabí 16-bitové vzorky vo WAV. Pri zosilnení mäkko obmedzí špičky, aby nepraskalo. */
     private fun applyGain(f: File, gain: Float) {
         try {
             val bytes = f.readBytes()
@@ -190,7 +224,10 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
             var i = dataStart
             while (i + 1 < bytes.size) {
                 val s = ((bytes[i].toInt() and 0xff) or (bytes[i + 1].toInt() shl 8)).toShort().toInt()
-                val v = (s * gain).toInt().coerceIn(-32768, 32767)
+                var x = s * gain / 32768f
+                val ax = kotlin.math.abs(x)
+                if (ax > 0.7f) x = kotlin.math.sign(x) * (0.7f + 0.3f * kotlin.math.tanh((ax - 0.7f) / 0.3f))
+                val v = (x * 32767f).toInt().coerceIn(-32768, 32767)
                 bytes[i] = (v and 0xff).toByte(); bytes[i + 1] = ((v shr 8) and 0xff).toByte()
                 i += 2
             }
