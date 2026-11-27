@@ -106,7 +106,7 @@ class MainActivity : Activity(), Engine.Ui {
         buildPairing(root, ::header, ::note)
 
         header("Náhľad oblasti titulkov")
-        note("Keď preklad beží, tu vidíš výrez obrazu z PS5, z ktorého sa čítajú titulky. Posuvníkmi nižšie ho nastav tak, aby obsahoval len titulky.")
+        note("Keď preklad beží, tu vidíš obraz z PS5. Červený rámček je oblasť, z ktorej sa čítajú titulky – posuvníkmi nižšie ho nastav tak, aby titulky boli vnútri.")
         preview = ImageView(this).apply {
             adjustViewBounds = true
             setBackgroundColor(Color.DKGRAY)

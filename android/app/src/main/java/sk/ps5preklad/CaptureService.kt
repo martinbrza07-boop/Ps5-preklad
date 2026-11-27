@@ -234,8 +234,12 @@ class CaptureService : Service() {
         val img = reader?.acquireLatestImage() ?: return
         framesThisSession++
         val crop: Bitmap
+        var full: Bitmap? = null
+        val now = System.currentTimeMillis()
+        val wantPreview = Engine.ui != null && now - lastPreviewAt > 700
         try {
             crop = cropToBitmap(img)
+            if (wantPreview) full = fullPreview(img)
         } finally {
             img.close()
         }
@@ -246,10 +250,9 @@ class CaptureService : Service() {
         lastSig = sig
         val text = if (same) lastOcr else ocr(crop).also { lastOcr = it }
 
-        val now = System.currentTimeMillis()
-        if (Engine.ui != null && now - lastPreviewAt > 700) {
+        if (wantPreview && full != null) {
             lastPreviewAt = now
-            Engine.preview(crop, text)
+            Engine.preview(full, text)
         }
         handleText(text)
     }
@@ -291,6 +294,40 @@ class CaptureService : Service() {
             }
         }
         return Bitmap.createBitmap(pixels, cw, ch, Bitmap.Config.ARGB_8888)
+    }
+
+    /** Zmenšený celý obraz z PS5 s červeným rámčekom oblasti titulkov – na nastavenie oblasti. */
+    private fun fullPreview(img: Image): Bitmap {
+        val pw = 640; val ph = 360
+        val iw = img.width; val ih = img.height
+        val plane = img.planes[0]
+        val buf = plane.buffer
+        val rs = plane.rowStride; val ps = plane.pixelStride
+        val yuv = img.format == ImageFormat.YUV_420_888
+        val px = IntArray(pw * ph)
+        for (y in 0 until ph) {
+            val sy = y * ih / ph
+            for (x in 0 until pw) {
+                val sx = x * iw / pw
+                val i = sy * rs + sx * ps
+                px[y * pw + x] = if (yuv) {
+                    val v = buf.get(i).toInt() and 0xff
+                    (0xff shl 24) or (v shl 16) or (v shl 8) or v
+                } else {
+                    (0xff shl 24) or ((buf.get(i).toInt() and 0xff) shl 16) or
+                        ((buf.get(i + 1).toInt() and 0xff) shl 8) or (buf.get(i + 2).toInt() and 0xff)
+                }
+            }
+        }
+        val bmp = Bitmap.createBitmap(px, pw, ph, Bitmap.Config.ARGB_8888).copy(Bitmap.Config.ARGB_8888, true)
+        val p = Engine.prefs
+        val paint = android.graphics.Paint().apply {
+            color = android.graphics.Color.RED; style = android.graphics.Paint.Style.STROKE; strokeWidth = 3f
+        }
+        android.graphics.Canvas(bmp).drawRect(
+            pw * p.left / 100f, ph * p.top / 100f, pw * p.right / 100f, ph * p.bottom / 100f, paint
+        )
+        return bmp
     }
 
     /** Zmenšený odtlačok výrezu – ak sa obraz nezmenil, OCR netreba spúšťať znova. */
