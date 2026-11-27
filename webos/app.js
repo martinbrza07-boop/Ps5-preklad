@@ -24,6 +24,8 @@
     ip: load('ip', ''),
     port: load('hdmi', '1'),
     showOrig: load('orig', '0') === '1',
+    duck: load('duck', '0') === '1',
+    audioMode: load('audioMode', 'webaudio'),
     fontSize: parseInt(load('font', '46'), 10) || 46,
     dub: true
   };
@@ -59,14 +61,19 @@
   }
   function hideSub() { subWrap.className = 'off'; }
 
-  /* ---------- Dabing ---------- */
+  /* ---------- Dabing ----------
+   * Dva spôsoby prehrávania: 'webaudio' (Web Audio API) a 'element' (<audio>).
+   * Na niektorých LG jeden z nich vypína zvuk z HDMI – v nastaveniach sa dá prepnúť.
+   */
   var queue = [];
   var player = new Audio();
   var playing = false;
+  var actx = null;
+  var currentSrc = null;
 
   function duck(on) {
-    // Pokus stíšiť zvuk hry počas českej reči (nemusí fungovať na každom modeli).
-    try { hdmi.volume = on ? 0.35 : 1.0; } catch (e) {}
+    if (!cfg.duck) return;
+    try { hdmi.volume = on ? 0.4 : 1.0; } catch (e) {}
   }
 
   function enqueueAudio(url) {
@@ -77,15 +84,53 @@
     if (!playing) playNext();
   }
 
+  function stopAudio() {
+    queue = [];
+    try { player.pause(); } catch (e) {}
+    try { if (currentSrc) currentSrc.stop(); } catch (e) {}
+    currentSrc = null;
+    playing = false;
+    duck(false);
+  }
+
   function playNext() {
     var url = queue.shift();
     if (!url) { playing = false; duck(false); return; }
     playing = true;
     duck(true);
-    player.src = 'http://' + cfg.ip + ':' + PORT + url;
+    var full = 'http://' + cfg.ip + ':' + PORT + url;
+    if (cfg.audioMode === 'webaudio') playWebAudio(full); else playElement(full);
+  }
+
+  function playElement(full) {
+    player.src = full;
     var p = player.play();
     if (p && p.catch) p.catch(function () { playNext(); });
   }
+
+  function playWebAudio(full) {
+    try {
+      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended' && actx.resume) actx.resume();
+    } catch (e) { cfg.audioMode = 'element'; playElement(full); return; }
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', full, true);
+    xhr.responseType = 'arraybuffer';
+    xhr.onload = function () {
+      if (xhr.status !== 200) { playNext(); return; }
+      actx.decodeAudioData(xhr.response, function (buf) {
+        var src = actx.createBufferSource();
+        src.buffer = buf;
+        src.connect(actx.destination);
+        src.onended = function () { if (currentSrc === src) { currentSrc = null; playNext(); } };
+        currentSrc = src;
+        src.start(0);
+      }, function () { playNext(); });
+    };
+    xhr.onerror = function () { playNext(); };
+    xhr.send();
+  }
+
   player.addEventListener('ended', playNext);
   player.addEventListener('error', playNext);
 
@@ -119,7 +164,7 @@
       } else if (m.type === 'config') {
         if (m.fontSize) { cfg.fontSize = m.fontSize; save('font', String(cfg.fontSize)); applyFont(); }
         cfg.dub = m.dub !== false;
-        if (!cfg.dub) { queue = []; try { player.pause(); } catch (e) {} playing = false; duck(false); }
+        if (!cfg.dub) stopAudio();
       }
     };
   }
@@ -139,6 +184,8 @@
       btns[i].className = 'nav hdmiBtn' + (btns[i].getAttribute('data-port') === cfg.port ? ' sel' : '');
     }
     origBtn.textContent = 'Anglický originál: ' + (cfg.showOrig ? 'zap.' : 'vyp.');
+    document.getElementById('modeBtn').textContent = 'Prehrávanie hlasu: ' + (cfg.audioMode === 'webaudio' ? 'spôsob A' : 'spôsob B');
+    document.getElementById('duckBtn').textContent = 'Stíšiť hru počas dabingu: ' + (cfg.duck ? 'zap.' : 'vyp.');
   }
   function openSettings() {
     refreshSettings();
@@ -155,6 +202,11 @@
     var t = e.target;
     if (t.classList.contains('hdmiBtn')) {
       cfg.port = t.getAttribute('data-port'); save('hdmi', cfg.port); refreshSettings(); startHdmi();
+    } else if (t.id === 'modeBtn') {
+      stopAudio();
+      cfg.audioMode = cfg.audioMode === 'webaudio' ? 'element' : 'webaudio'; save('audioMode', cfg.audioMode); refreshSettings();
+    } else if (t.id === 'duckBtn') {
+      cfg.duck = !cfg.duck; save('duck', cfg.duck ? '1' : '0'); if (!cfg.duck) { try { hdmi.volume = 1.0; } catch (e) {} } refreshSettings();
     } else if (t === origBtn) {
       cfg.showOrig = !cfg.showOrig; save('orig', cfg.showOrig ? '1' : '0'); refreshSettings();
     } else if (t.id === 'saveBtn') {
