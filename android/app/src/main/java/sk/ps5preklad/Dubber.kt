@@ -32,7 +32,7 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
         private const val MALE_FACTOR = 0.80f
         /** Bezplatný offline český mužský hlas (Piper „Jirka“ cez sherpa-onnx). */
         const val MALE_ENGINE = "com.k2fsa.sherpa.onnx.tts.engine"
-        const val MALE_ENGINE_URL = "https://huggingface.co/csukuangfj/sherpa-onnx-apk/resolve/main/tts-engine-new/1.10.25/sherpa-onnx-1.10.25-arm64-v8a-cs-tts-engine-vits-piper-cs_CZ-jirka-medium.apk"
+        const val MALE_ENGINE_URL = "https://github.com/martinbrza07-boop/Ps5-preklad/releases/download/latest/ps5-preklad-muzsky-hlas.apk"
     }
 
     private var maleTts: TextToSpeech? = null

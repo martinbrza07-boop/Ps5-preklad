@@ -56,13 +56,28 @@ jobs:
           mkdir -p out
           ares-package webos -o out
 
+      - name: Mužský hlas (offline Piper „Jirka“ zo sherpa-onnx)
+        continue-on-error: true
+        run: |
+          API=https://huggingface.co/api/models/csukuangfj/sherpa-onnx-apk/tree/main/tts-engine-new
+          VERS=$(curl -sfL "$API" | jq -r '.[] | select(.type=="directory") | .path' | sed 's#.*/##' | sort -V -r)
+          echo "Verzie: $VERS"
+          for v in $VERS; do
+            F="sherpa-onnx-$v-arm64-v8a-cs-tts-engine-vits-piper-cs_CZ-jirka-medium.apk"
+            if curl -sfL -o out/ps5-preklad-muzsky-hlas.apk "https://huggingface.co/csukuangfj/sherpa-onnx-apk/resolve/main/tts-engine-new/$v/$F"; then
+              echo "Stiahnuté: $F"; break
+            fi
+            rm -f out/ps5-preklad-muzsky-hlas.apk
+          done
+          ls -la out/
+
       - name: Zverejniť na stránke Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk out/ps5-preklad-telefon.apk
-          mv out/*.ipk out/ps5-preklad-tv.ipk
+          for f in out/*.ipk; do [ "$f" = out/ps5-preklad-tv.ipk ] || mv "$f" out/ps5-preklad-tv.ipk; done
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest out/ps5-preklad-telefon.apk out/ps5-preklad-tv.ipk \
+          gh release create latest out/*.apk out/*.ipk \
             --title "Najnovšia verzia" \
             --notes "Automaticky zostavené z commitu ${GITHUB_SHA::7}. Stiahni APK do telefónu a IPK do LG TV."
