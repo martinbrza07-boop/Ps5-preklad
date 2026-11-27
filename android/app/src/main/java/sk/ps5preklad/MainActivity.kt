@@ -4,42 +4,57 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.Color
-import android.graphics.Typeface
+import android.graphics.Outline
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
+import android.view.ViewOutlineProvider
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import sk.ps5preklad.Kit.Companion.ACCENT2
+import sk.ps5preklad.Kit.Companion.AMBER
+import sk.ps5preklad.Kit.Companion.BG
+import sk.ps5preklad.Kit.Companion.CARD2
+import sk.ps5preklad.Kit.Companion.GREEN
+import sk.ps5preklad.Kit.Companion.RED
+import sk.ps5preklad.Kit.Companion.SUB
+import sk.ps5preklad.Kit.Companion.TEXT
 
 class MainActivity : Activity(), Engine.Ui {
-    private lateinit var status: TextView
-    private lateinit var ipInfo: TextView
-    private lateinit var startBtn: Button
+    private lateinit var k: Kit
+    private lateinit var statusText: TextView
+    private lateinit var statusDot: View
+    private lateinit var pillPs5: TextView
+    private lateinit var pillTv: TextView
+    private lateinit var pillVoice: TextView
+    private lateinit var startBtn: TextView
+    private lateinit var tvAddress: TextView
     private lateinit var preview: ImageView
     private lateinit var ocrText: TextView
     private lateinit var lastSub: TextView
-    private lateinit var pairInfo: TextView
+    private lateinit var pairState: TextView
+    private lateinit var pairBody: LinearLayout
     private lateinit var accountEdit: EditText
     private lateinit var hostEdit: EditText
     private lateinit var speakerList: LinearLayout
+    private lateinit var aiState: TextView
     private var clients = 0
+    private var connected = false
 
     private val prefs get() = Engine.prefs
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Engine.init(this)
+        k = Kit(this)
+        window.statusBarColor = BG
+        window.navigationBarColor = BG
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -53,10 +68,15 @@ class MainActivity : Activity(), Engine.Ui {
         Engine.ui = this
         clients = Engine.server.clientCount
         accountEdit.setText(prefs.accountId)
-        refresh()
-        onStatus(if (CaptureService.running) "Prekladám ✔" else Engine.dubber.status.let {
-            if (Engine.dubber.ready) "Pripravené. Stlač ŠTART." else it
-        })
+        if (!CaptureService.running) connected = false
+        onStatus(
+            when {
+                CaptureService.running -> if (connected) "Pripojené k PS5 – prekladám" else "Beží…"
+                !prefs.paired -> "Najprv spáruj telefón s PS5 (dole)."
+                Engine.dubber.ready -> "Pripravené. Stlač Spustiť."
+                else -> Engine.dubber.status
+            }
+        )
     }
 
     override fun onDestroy() {
@@ -64,181 +84,260 @@ class MainActivity : Activity(), Engine.Ui {
         super.onDestroy()
     }
 
-    // ---------- UI ----------
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    // ================= Rozloženie =================
 
     private fun buildUi(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(32))
+            setPadding(k.dp(18), k.dp(22), k.dp(18), k.dp(40))
         }
-        fun header(t: String) = TextView(this).apply {
-            text = t; textSize = 18f; setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, dp(20), 0, dp(6))
-        }.also { root.addView(it) }
-        fun note(t: String) = TextView(this).apply {
-            text = t; textSize = 13f; alpha = 0.75f
-        }.also { root.addView(it) }
 
-        TextView(this).apply {
-            text = "PS5 Preklad"; textSize = 26f; setTypeface(typeface, Typeface.BOLD)
-        }.also { root.addView(it) }
+        // Hlavička
+        root.addView(k.text("PS5 Preklad", 30f, TEXT, true))
+        root.addView(k.text("České titulky a dabing k hrám", 14f, SUB), k.lp(bottom = 18))
 
-        ipInfo = TextView(this).apply { textSize = 16f; setPadding(0, dp(8), 0, dp(8)) }
-        root.addView(ipInfo)
+        buildHero(root)
+        buildLive(root)
+        buildVoice(root)
+        buildRegion(root)
+        buildTv(root)
+        buildAi(root)
+        buildPairing(root)
 
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        startBtn = Button(this).apply { setOnClickListener { toggle() } }
-        row.addView(startBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(Button(this).apply {
-            text = "Test do TV"
-            setOnClickListener { Engine.test() }
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(row)
+        root.addView(k.text("verzia ${packageManager.getPackageInfo(packageName, 0).versionName}", 12f, SUB).apply {
+            gravity = Gravity.CENTER
+        }, k.lp(top = 6))
 
-        status = TextView(this).apply { textSize = 14f; setPadding(0, dp(8), 0, dp(8)) }
-        root.addView(status)
-        root.addView(Button(this).apply {
-            text = "Záznam udalostí (pre opravu chýb)"
-            setOnClickListener { showLog() }
-        })
+        return ScrollView(this).apply {
+            setBackgroundColor(BG)
+            isVerticalScrollBarEnabled = false
+            addView(root)
+        }
+    }
 
-        buildPairing(root, ::header, ::note)
+    private fun buildHero(root: LinearLayout) {
+        val c = k.card(root)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        statusDot = k.dot(SUB)
+        row.addView(statusDot, LinearLayout.LayoutParams(k.dp(10), k.dp(10)).apply { marginEnd = k.dp(10) })
+        statusText = k.text("", 15.5f, TEXT, true)
+        row.addView(statusText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        c.addView(row)
 
-        header("Náhľad oblasti titulkov")
-        note("Keď preklad beží, tu vidíš obraz z PS5. Červený rámček je oblasť, z ktorej sa čítajú titulky – posuvníkmi nižšie ho nastav tak, aby titulky boli vnútri.")
+        val pills = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        pillPs5 = k.pill("PS5", SUB)
+        pillTv = k.pill("TV", SUB)
+        pillVoice = k.pill("Hlas", SUB)
+        for (p in listOf(pillPs5, pillTv, pillVoice)) {
+            pills.addView(p, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = k.dp(8) })
+        }
+        c.addView(pills, k.lp(top = 12, bottom = 16))
+
+        startBtn = k.primaryButton("▶  Spustiť") { toggle() }
+        c.addView(startBtn)
+
+        val two = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        two.addView(k.secondaryButton("🔊  Test do TV") { Engine.test() }, k.weight(top = 10, end = 5))
+        two.addView(k.secondaryButton("🧾  Záznam") { showLog() }, k.weight(top = 10, start = 5))
+        c.addView(two)
+
+        tvAddress = k.text("", 13f, SUB)
+        c.addView(tvAddress, k.lp(top = 12))
+    }
+
+    private fun buildLive(root: LinearLayout) {
+        val c = k.card(root)
+        k.cardTitle(c, "🎬", "Naživo")
         preview = ImageView(this).apply {
             adjustViewBounds = true
-            setBackgroundColor(Color.DKGRAY)
-            minimumHeight = dp(60)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = k.rounded(CARD2, 14)
+            minimumHeight = k.dp(120)
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, k.dpf(14f))
+                }
+            }
         }
-        root.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        ocrText = TextView(this).apply { textSize = 13f; text = "Prečítané: –" }
-        root.addView(ocrText)
-        lastSub = TextView(this).apply { textSize = 15f; text = "Preklad: –"; setPadding(0, dp(4), 0, 0) }
-        root.addView(lastSub)
+        c.addView(preview, k.lp(top = 6))
+        k.note(c, "Červený rámček = oblasť, z ktorej sa čítajú titulky.")
+        k.label(c, "Prečítané (anglicky)")
+        ocrText = k.text("–", 14f, SUB)
+        c.addView(ocrText)
+        k.label(c, "Preklad")
+        lastSub = k.text("–", 16f, TEXT, true)
+        c.addView(lastSub)
+    }
 
-        header("Oblasť titulkov (% obrazu z PS5)")
-        slider(root, "Horný okraj", 0, 95, prefs.top) { prefs.top = it }
-        slider(root, "Dolný okraj", 5, 100, prefs.bottom) { prefs.bottom = it }
-        slider(root, "Ľavý okraj", 0, 90, prefs.left) { prefs.left = it }
-        slider(root, "Pravý okraj", 10, 100, prefs.right) { prefs.right = it }
-
-        header("Jazyk prekladu")
-        radio(root, listOf("Čeština", "Slovenčina"), if (prefs.lang == "sk") 1 else 0) { i ->
+    private fun buildVoice(root: LinearLayout) {
+        val c = k.card(root)
+        k.cardTitle(c, "🎙️", "Preklad a dabing")
+        k.label(c, "Jazyk")
+        k.segmented(c, listOf("Čeština", "Slovenčina"), if (prefs.lang == "sk") 1 else 0) { i ->
             prefs.lang = if (i == 1) "sk" else "cs"
             Thread { Engine.translator.prepare() }.start()
             Engine.dubber.applyLanguage()
             Engine.translator.resetContext()
         }
-
-        header("Dabing")
-        radio(root, listOf("Vypnutý (len titulky)", "Z telefónu (slúchadlá)", "Z televízora"), prefs.dub) { i ->
+        k.label(c, "Dabing")
+        k.segmented(c, listOf("Vypnutý", "Telefón", "Televízor"), prefs.dub) { i ->
             prefs.dub = i
             if (i != 1) Engine.dubber.stop()
             Engine.pushConfig()
         }
-        note("Z televízora: český hlas ide z reproduktorov TV. Z telefónu: napríklad do Bluetooth slúchadiel.")
-        slider(root, "Rýchlosť reči", 70, 200, prefs.rate, suffix = " %") { prefs.rate = it }
+        k.note(c, "Televízor: hlas ide z reproduktorov TV. Telefón: napríklad do Bluetooth slúchadiel.")
+        k.slider(c, "Rýchlosť reči", 70, 200, prefs.rate, " %") { prefs.rate = it }
 
-        header("Hlasy postáv (muž / žena)")
-        note("Automaticky: rod sa určí podľa mena v titulku (napr. „JOEL: …“) a s kľúčom Gemini aj podľa obsahu repliky. Mužský hlas je nižší tón českého hlasu telefónu.")
-        radio(root, listOf("Automaticky", "Vždy mužský hlas", "Vždy ženský hlas"), prefs.voiceMode) { i -> prefs.voiceMode = i }
-        note("Zapamätané postavy – ťuknutím prepneš muž/žena:")
+        k.label(c, "Hlas postáv")
+        k.segmented(c, listOf("Automaticky", "Muž", "Žena"), prefs.voiceMode) { i -> prefs.voiceMode = i }
+        k.note(c, "Automaticky podľa mena v titulku (napr. „JOEL: …“) a s kľúčom Gemini aj podľa obsahu. Ťuknutím na postavu prepneš muž/žena.")
         speakerList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(speakerList)
-        root.addView(Button(this).apply {
-            text = "Zabudnúť všetky postavy"
-            setOnClickListener { prefs.setSpeakers(emptyMap()); rebuildSpeakers() }
-        })
+        c.addView(speakerList)
         rebuildSpeakers()
+    }
 
-        header("Titulky na TV")
-        slider(root, "Veľkosť písma", 24, 90, prefs.fontSize, suffix = " px") {
+    private fun buildRegion(root: LinearLayout) {
+        val c = k.card(root)
+        k.cardTitle(c, "🔲", "Oblasť titulkov")
+        k.note(c, "V percentách obrazu z PS5. Nastav tak, aby titulky boli v červenom rámčeku.")
+        k.slider(c, "Horný okraj", 0, 95, prefs.top, " %") { prefs.top = it }
+        k.slider(c, "Dolný okraj", 5, 100, prefs.bottom, " %") { prefs.bottom = it }
+        k.slider(c, "Ľavý okraj", 0, 90, prefs.left, " %") { prefs.left = it }
+        k.slider(c, "Pravý okraj", 10, 100, prefs.right, " %") { prefs.right = it }
+    }
+
+    private fun buildTv(root: LinearLayout) {
+        val c = k.card(root)
+        k.cardTitle(c, "📺", "Titulky na TV")
+        k.slider(c, "Veľkosť písma", 24, 90, prefs.fontSize, " px") {
             prefs.fontSize = it; Engine.pushConfig()
         }
+    }
 
-        header("Lepší AI preklad (nepovinné)")
-        note("Bez kľúča prekladá offline Google prekladač priamo v telefóne. S bezplatným kľúčom Google Gemini (aistudio.google.com → Get API key) je preklad prirodzenejší – pozná predchádzajúce repliky, mená a rod.")
-        val game = EditText(this).apply {
-            hint = "Názov hry (napr. The Last of Us)"; setText(prefs.gameName); setSingleLine()
+    private fun buildAi(root: LinearLayout) {
+        val c = k.card(root)
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(k.text("✨  AI preklad (Gemini)", 18f, TEXT, true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        aiState = k.pill("", SUB)
+        head.addView(aiState)
+        c.addView(head, k.lp(bottom = 6))
+        k.note(c, "Nepovinné. Prirodzenejší preklad, pozná mená a rod postáv. Bezplatný kľúč: aistudio.google.com/apikey. Bez kľúča sa prekladá offline v telefóne.")
+        val game = k.input("Názov hry (napr. The Last of Us)", prefs.gameName)
+        c.addView(game, k.lp(top = 6))
+        val key = k.input("Gemini API kľúč", prefs.geminiKey, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        c.addView(key, k.lp(top = 8))
+        val model = k.input("Model (predvolený ${Prefs.DEFAULT_MODEL})", prefs.geminiModel)
+        c.addView(model, k.lp(top = 8))
+        c.addView(k.secondaryButton("Uložiť") {
+            prefs.gameName = game.text.toString()
+            prefs.geminiKey = key.text.toString()
+            prefs.geminiModel = model.text.toString()
+            Engine.translator.resetContext()
+            refresh()
+            Toast.makeText(this, "Uložené", Toast.LENGTH_SHORT).show()
+        }, k.lp(top = 10))
+    }
+
+    private fun buildPairing(root: LinearLayout) {
+        val c = k.card(root)
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
         }
-        root.addView(game)
-        val key = EditText(this).apply {
-            hint = "Gemini API kľúč"; setText(prefs.geminiKey); setSingleLine()
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        }
-        root.addView(key)
-        val model = EditText(this).apply {
-            hint = "Model (predvolený ${Prefs.DEFAULT_MODEL})"; setText(prefs.geminiModel); setSingleLine()
-        }
-        root.addView(model)
-        root.addView(Button(this).apply {
-            text = "Uložiť"
-            setOnClickListener {
-                prefs.gameName = game.text.toString()
-                prefs.geminiKey = key.text.toString()
-                prefs.geminiModel = model.text.toString()
-                Engine.translator.resetContext()
-                Toast.makeText(this@MainActivity, "Uložené", Toast.LENGTH_SHORT).show()
-            }
+        head.addView(k.text("🎮  Spárovanie s PS5", 18f, TEXT, true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        pairState = k.pill("", SUB)
+        head.addView(pairState)
+        c.addView(head)
+
+        pairBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        c.addView(pairBody, k.lp(top = 8))
+        head.setOnClickListener { pairBody.visibility = if (pairBody.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+        pairBody.visibility = if (prefs.paired) View.GONE else View.VISIBLE
+        val b = pairBody
+
+        k.note(b, "Stačí raz. Použi druhý PSN účet – hráš na svojom, telefón sa pripája ako druhý používateľ, takže ti neodpojí ovládač.")
+
+        step(b, "1", "Prihlás sa do PSN druhým účtom")
+        b.addView(k.secondaryButton("Prihlásiť sa do PSN") {
+            startActivity(Intent(this, PsnLoginActivity::class.java))
+        }, k.lp(top = 4))
+        accountEdit = k.input("PSN Account ID (vyplní sa samo)", prefs.accountId)
+        b.addView(accountEdit, k.lp(top = 8))
+
+        step(b, "2", "Nájdi PS5 v sieti")
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        hostEdit = k.input("IP adresa PS5", prefs.ps5Host)
+        row.addView(hostEdit, k.weight(end = 8))
+        row.addView(k.secondaryButton("  Nájsť  ") { findPs5() })
+        b.addView(row, k.lp(top = 4))
+
+        step(b, "3", "Na PS5 (druhý účet): Nastavenia → Systém → Remote Play → Prepojiť zariadenie")
+        val pin = k.input("Kód z PS5 (8 číslic)", "", InputType.TYPE_CLASS_NUMBER)
+        b.addView(pin, k.lp(top = 4))
+        b.addView(k.primaryButton("Spárovať") { pair(pin.text.toString()) }, k.lp(top = 10))
+
+        k.label(b, "Prístupový kód PS5 (ak ho druhý účet má)")
+        val pass = k.input("Nepovinné", prefs.ps5Passcode, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        pass.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) { prefs.ps5Passcode = e?.toString() ?: "" }
         })
+        b.addView(pass)
 
-        return ScrollView(this).apply { addView(root) }
-    }
-
-    private fun slider(
-        root: LinearLayout, label: String, min: Int, max: Int, value: Int,
-        suffix: String = " %", onChange: (Int) -> Unit
-    ) {
-        val tv = TextView(this).apply { text = "$label: $value$suffix"; setPadding(0, dp(6), 0, 0) }
-        root.addView(tv)
-        root.addView(SeekBar(this).apply {
-            this.max = max - min
-            progress = (value - min).coerceIn(0, max - min)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    val v = p + min
-                    tv.text = "$label: $v$suffix"
-                    if (fromUser) onChange(v)
-                }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
-        })
-    }
-
-    private fun radio(root: LinearLayout, labels: List<String>, selected: Int, onChange: (Int) -> Unit) {
-        val g = RadioGroup(this)
-        labels.forEachIndexed { i, l ->
-            g.addView(RadioButton(this).apply { id = 1000 + i; text = l })
+        k.label(b, "Kvalita obrazu z PS5")
+        k.segmented(b, listOf("1080p (ostrejšie)", "720p (menej dát)"), if (prefs.resolution >= 1080) 0 else 1) { i ->
+            prefs.resolution = if (i == 0) 1080 else 720
         }
-        g.check(1000 + selected)
-        g.setOnCheckedChangeListener { _, id -> onChange(id - 1000) }
-        root.addView(g)
     }
+
+    private fun step(parent: LinearLayout, n: String, t: String) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(k.stepBadge(n), LinearLayout.LayoutParams(k.dp(24), k.dp(24)).apply { marginEnd = k.dp(10) })
+        row.addView(k.text(t, 14.5f, TEXT), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        parent.addView(row, k.lp(top = 14, bottom = 4))
+    }
+
+    // ================= Stav =================
 
     private fun refresh() {
-        val ip = localIpAddress()
-        ipInfo.text = if (ip != null) {
-            "📺 V aplikácii na TV zadaj adresu:\n$ip\nPripojené TV: $clients"
-        } else {
-            "Telefón nie je pripojený k Wi-Fi."
+        val running = CaptureService.running
+        startBtn.text = if (running) "■  Zastaviť" else "▶  Spustiť"
+        startBtn.background = k.ripple(
+            if (running) k.gradient(0xFFE5484D.toInt(), 0xFFF76B15.toInt(), 18) else k.gradient(Kit.ACCENT, ACCENT2, 18), 18
+        )
+        val dotColor = when {
+            running && connected -> GREEN
+            running -> AMBER
+            else -> SUB
         }
-        startBtn.text = if (CaptureService.running) "■ STOP" else "▶ ŠTART"
-        if (::pairInfo.isInitialized) {
-            pairInfo.text = if (prefs.paired) "✔ Spárované s ${prefs.ps5Name} (${prefs.ps5Host})"
-            else "✖ Zatiaľ nespárované" + if (prefs.accountId.isNotEmpty()) " (PSN účet prepojený ✔)" else ""
+        (statusDot.background as? android.graphics.drawable.GradientDrawable)?.setColor(dotColor)
+
+        k.setPill(pillPs5, if (running && connected) "● PS5" else "○ PS5", if (running && connected) GREEN else SUB)
+        k.setPill(pillTv, if (clients > 0) "● TV" else "○ TV", if (clients > 0) GREEN else SUB)
+        k.setPill(pillVoice, if (Engine.dubber.ready) "● Hlas" else "○ Hlas", if (Engine.dubber.ready) GREEN else AMBER)
+
+        val ip = localIpAddress()
+        tvAddress.text = if (ip != null) "📺  Adresa pre aplikáciu v TV:  $ip" else "Telefón nie je pripojený k Wi-Fi."
+
+        if (::pairState.isInitialized) {
+            if (prefs.paired) k.setPill(pairState, "✓ ${prefs.ps5Name}", GREEN)
+            else k.setPill(pairState, "Nespárované", AMBER)
+        }
+        if (::aiState.isInitialized) {
+            if (prefs.geminiKey.isNotEmpty()) k.setPill(aiState, "Zapnuté", GREEN) else k.setPill(aiState, "Vypnuté", SUB)
         }
     }
 
     private fun toggle() {
         if (CaptureService.running) {
             startService(Intent(this, CaptureService::class.java).setAction(CaptureService.ACTION_STOP))
+            connected = false
         } else {
             if (!prefs.paired) {
-                Toast.makeText(this, "Najprv spáruj telefón s PS5 (časť Spárovanie).", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Najprv spáruj telefón s PS5 (dole).", Toast.LENGTH_LONG).show()
+                pairBody.visibility = View.VISIBLE
                 return
             }
             startForegroundService(Intent(this, CaptureService::class.java))
@@ -246,59 +345,36 @@ class MainActivity : Activity(), Engine.Ui {
         startBtn.postDelayed({ refresh() }, 600)
     }
 
-    private fun buildPairing(root: LinearLayout, header: (String) -> TextView, note: (String) -> TextView) {
-        header("Spárovanie s PS5 (iba raz)")
-        pairInfo = TextView(this).apply { textSize = 15f }
-        root.addView(pairInfo)
-
-        note("1) Prihlás sa do PlayStation Network – aplikácia si zistí ID tvojho účtu (heslo zadávaš priamo na stránke Sony).")
-        root.addView(Button(this).apply {
-            text = "Prihlásiť sa do PSN"
-            setOnClickListener { startActivity(Intent(this@MainActivity, PsnLoginActivity::class.java)) }
-        })
-        accountEdit = EditText(this).apply {
-            hint = "PSN Account ID (vyplní sa samo)"; setText(prefs.accountId); setSingleLine()
+    private fun rebuildSpeakers() {
+        speakerList.removeAllViews()
+        val map = prefs.speakers()
+        if (map.isEmpty()) {
+            speakerList.addView(k.text("Zatiaľ žiadne zapamätané postavy.", 13f, SUB), k.lp(top = 4))
+            return
         }
-        root.addView(accountEdit)
-
-        note("2) Adresa PS5 – stlač Nájsť (PS5 musí byť zapnuté).")
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        hostEdit = EditText(this).apply { hint = "IP adresa PS5"; setText(prefs.ps5Host); setSingleLine() }
-        row.addView(hostEdit, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(Button(this).apply {
-            text = "Nájsť"
-            setOnClickListener { findPs5() }
-        })
-        root.addView(row)
-
-        note("3) Na PS5: Nastavenia → Systém → Remote Play → Prepojiť zariadenie. Zadaj 8-miestny kód a stlač Spárovať.")
-        val pin = EditText(this).apply {
-            hint = "Kód z PS5 (8 číslic)"; setSingleLine()
-            inputType = InputType.TYPE_CLASS_NUMBER
+        for ((name, g) in map) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = k.ripple(k.rounded(CARD2, 14, Kit.LINE), 14)
+                setPadding(k.dp(14), k.dp(10), k.dp(10), k.dp(10))
+                isClickable = true
+                setOnClickListener {
+                    val m = prefs.speakers()
+                    m[name] = if (m[name] == 'm') 'f' else 'm'
+                    prefs.setSpeakers(m)
+                    rebuildSpeakers()
+                }
+            }
+            row.addView(k.text(name, 15f, TEXT, true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(if (g == 'm') k.pill("♂ muž", ACCENT2) else k.pill("♀ žena", 0xFFFF6FB5.toInt()))
+            speakerList.addView(row, k.lp(top = 6))
         }
-        root.addView(pin)
-        root.addView(Button(this).apply {
-            text = "Spárovať"
-            setOnClickListener { pair(pin.text.toString()) }
-        })
-
-        note("Ak máš na PS5 nastavený prístupový kód pri prihlásení používateľa, zadaj ho sem:")
-        val pass = EditText(this).apply {
-            hint = "Prístupový kód PS5 (nepovinné)"; setText(prefs.ps5Passcode); setSingleLine()
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-        }
-        pass.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(e: android.text.Editable?) { prefs.ps5Passcode = e?.toString() ?: "" }
-        })
-        root.addView(pass)
-
-        note("Kvalita obrazu z PS5 (na čítanie titulkov):")
-        radio(root, listOf("1080p (ostrejšie, odporúčané)", "720p (menej dát)"), if (prefs.resolution >= 1080) 0 else 1) { i ->
-            prefs.resolution = if (i == 0) 1080 else 720
-        }
+        speakerList.addView(k.secondaryButton("Zabudnúť všetky postavy") {
+            prefs.setSpeakers(emptyMap()); rebuildSpeakers()
+        }, k.lp(top = 10))
     }
+
+    // ================= Akcie =================
 
     private fun showLog() {
         val text = try {
@@ -307,7 +383,7 @@ class MainActivity : Activity(), Engine.Ui {
             p.inputStream.bufferedReader().readText().ifBlank { "(záznam je prázdny)" }
         } catch (e: Exception) { "Záznam sa nepodarilo načítať: ${e.message}" }
         val tv = TextView(this).apply {
-            this.text = text; textSize = 11f; setTextIsSelectable(true); setPadding(dp(12), dp(12), dp(12), dp(12))
+            this.text = text; textSize = 11f; setTextIsSelectable(true); setPadding(k.dp(12), k.dp(12), k.dp(12), k.dp(12))
         }
         android.app.AlertDialog.Builder(this)
             .setTitle("Záznam udalostí")
@@ -315,7 +391,7 @@ class MainActivity : Activity(), Engine.Ui {
             .setPositiveButton("Kopírovať") { _, _ ->
                 val cm = getSystemService(android.content.ClipboardManager::class.java)
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("ps5preklad-log", text))
-                Toast.makeText(this, "Skopírované – vlož ho do správy pre Claude", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Skopírované", Toast.LENGTH_LONG).show()
             }
             .setNegativeButton("Zavrieť", null)
             .show()
@@ -327,7 +403,7 @@ class MainActivity : Activity(), Engine.Ui {
             val found = try { Ps5Discovery.search() } catch (e: Exception) { emptyList() }
             runOnUiThread {
                 if (found.isEmpty()) {
-                    onStatus("PS5 sa nenašlo. Je zapnuté a na rovnakej sieti? IP nájdeš na PS5 v Nastavenia → Sieť → Stav pripojenia.")
+                    onStatus("PS5 sa nenašlo. Je zapnuté a na rovnakej sieti?")
                 } else {
                     val f = found.first()
                     hostEdit.setText(f.ip)
@@ -357,7 +433,8 @@ class MainActivity : Activity(), Engine.Ui {
                     prefs.registKey = parts[1]
                     prefs.morning = parts[2]
                     prefs.ps5Name = parts.getOrElse(3) { "PS5" }.trim().ifEmpty { "PS5" }
-                    onStatus("Spárované ✔ Teraz stlač ŠTART.")
+                    pairBody.visibility = View.GONE
+                    onStatus("Spárované ✔ Teraz stlač Spustiť.")
                 } else {
                     onStatus(parts.getOrElse(1) { r })
                 }
@@ -365,44 +442,29 @@ class MainActivity : Activity(), Engine.Ui {
         }.start()
     }
 
-    // ---------- Engine.Ui ----------
+    // ================= Engine.Ui =================
 
     override fun onStatus(text: String) {
-        status.text = text
+        when {
+            text.startsWith("Pripojené") -> connected = true
+            text.contains("prerušilo") || text.contains("Nepodarilo") || text.startsWith("Zastavené") ||
+                text.contains("Pripájam") || text.contains("Nedostávam") -> connected = false
+        }
+        statusText.text = text
+        statusText.setTextColor(if (text.contains("✖") || text.contains("Chyba") || text.contains("Nepodarilo")) RED else TEXT)
         refresh()
     }
 
     override fun onSubtitle(orig: String, translated: String) {
-        lastSub.text = "Preklad: $translated"
+        lastSub.text = translated
     }
 
     override fun onPreview(bmp: Bitmap, ocr: String) {
         preview.setImageBitmap(bmp)
-        ocrText.text = "Prečítané: " + ocr.ifEmpty { "(nič)" }
+        ocrText.text = ocr.ifEmpty { "(nič)" }
     }
 
     override fun onSpeakersChanged() = rebuildSpeakers()
-
-    private fun rebuildSpeakers() {
-        speakerList.removeAllViews()
-        val map = prefs.speakers()
-        if (map.isEmpty()) {
-            speakerList.addView(TextView(this).apply { text = "(zatiaľ žiadne)"; alpha = 0.6f })
-            return
-        }
-        for ((name, g) in map) {
-            speakerList.addView(Button(this).apply {
-                text = (if (g == 'm') "♂ " else "♀ ") + name + (if (g == 'm') "  (muž)" else "  (žena)")
-                isAllCaps = false
-                setOnClickListener {
-                    val m = prefs.speakers()
-                    m[name] = if (m[name] == 'm') 'f' else 'm'
-                    prefs.setSpeakers(m)
-                    rebuildSpeakers()
-                }
-            })
-        }
-    }
 
     override fun onClients(count: Int) {
         clients = count
