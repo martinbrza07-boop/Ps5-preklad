@@ -254,17 +254,22 @@ class MainActivity : Activity(), Engine.Ui {
         k.label(c, "Hlas postáv")
         k.segmented(c, listOf("Automaticky", "Muž", "Žena"), prefs.voiceMode) { i -> prefs.voiceMode = i }
         k.note(c, "Automaticky: aplikácia počúva hlas v hre a podľa jeho výšky pozná, či hovorí muž alebo žena. Keď hlas nie je počuť (hudba, šepot), pomôže meno postavy v titulku alebo Gemini.")
+        k.label(c, "Mužský hlas")
+        k.segmented(c, listOf("Prehĺbený (pôvodný)", "Jirka (doplnok)"), prefs.maleVoice) { i -> prefs.maleVoice = i; refresh() }
         val mrow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        mrow.addView(k.text("Skutočný mužský hlas", 14.5f, TEXT), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        mrow.addView(k.text("Doplnok Jirka", 14f, SUB), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         maleState = k.pill("", SUB)
         mrow.addView(maleState)
-        c.addView(mrow, k.lp(top = 10))
-        maleBtn = k.secondaryButton("⬇  Stiahnuť mužský hlas (zadarmo, 80 MB)") {
+        c.addView(mrow, k.lp(top = 8))
+        maleBtn = k.secondaryButton("⬇  Stiahnuť hlas Jirka (83 MB)") {
             startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Dubber.MALE_ENGINE_URL)))
             Toast.makeText(this, "Po stiahnutí súbor otvor a nainštaluj, potom ho raz spusti.", Toast.LENGTH_LONG).show()
         }
         c.addView(maleBtn, k.lp(top = 8))
-        k.note(c, "Bez neho sa mužský hlas robí prehĺbením ženského hlasu.")
+
+        k.label(c, "Kontrola rozpoznávania")
+        c.addView(k.secondaryButton("🎧  Prehrať, čo počuje aplikácia (5 s)") { playCaptured() }, k.lp(top = 2))
+        k.note(c, "Stlač počas rozhovoru v hre. Mal by si počuť zvuk hry (hlasy). Ak je tam ticho alebo šum, napíš mi.")
         speakerList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         c.addView(speakerList)
         rebuildSpeakers()
@@ -383,7 +388,7 @@ class MainActivity : Activity(), Engine.Ui {
         if (::maleState.isInitialized) {
             val d = Engine.dubber
             if (d.maleReady) { k.setPill(maleState, "Nainštalovaný", GREEN); maleBtn.visibility = View.GONE }
-            else { k.setPill(maleState, "Chýba", AMBER); maleBtn.visibility = View.VISIBLE }
+            else { k.setPill(maleState, "Nenainštalovaný", SUB); maleBtn.visibility = if (prefs.maleVoice == 1) View.VISIBLE else View.GONE }
         }
         if (::aiState.isInitialized) {
             if (prefs.geminiKey.isNotEmpty()) k.setPill(aiState, "Zapnuté", GREEN) else k.setPill(aiState, "Vypnuté", SUB)
@@ -455,6 +460,28 @@ class MainActivity : Activity(), Engine.Ui {
             }
             .setNegativeButton("Zavrieť", null)
             .show()
+    }
+
+    private var capturedPlayer: android.media.MediaPlayer? = null
+
+    private fun playCaptured() {
+        if (!VoiceAnalyzer.receiving) {
+            Toast.makeText(this, "Zo PS5 zatiaľ neprichádza žiadny zvuk. Je spustený preklad?", Toast.LENGTH_LONG).show()
+            return
+        }
+        val f = VoiceAnalyzer.dump(cacheDir) ?: run {
+            Toast.makeText(this, "Ešte nie je zachytených 5 sekúnd zvuku.", Toast.LENGTH_SHORT).show(); return
+        }
+        val e = VoiceAnalyzer.estimate(3000)
+        Toast.makeText(this, if (e.hz > 0) "Nameraná výška hlasu: ${e.hz} Hz" else "Hlas sa nepodarilo zmerať (${e.voicedFrames} rámcov)", Toast.LENGTH_LONG).show()
+        try {
+            capturedPlayer?.release()
+            capturedPlayer = android.media.MediaPlayer().apply {
+                setDataSource(f.absolutePath); prepare(); start()
+            }
+        } catch (ex: Exception) {
+            Toast.makeText(this, "Prehrávanie zlyhalo: ${ex.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun findPs5() {

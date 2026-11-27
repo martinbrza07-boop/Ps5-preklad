@@ -151,7 +151,7 @@ class Dubber(private val ctx: Context, private val prefs: Prefs, private val aud
         val t = tts ?: return
         if (!ready) return
         val male = gender == 'm'
-        val real = male && maleReady && prefs.lang == "cs"
+        val real = male && maleReady && prefs.maleVoice == 1 && prefs.lang == "cs"
         val engine = if (real) maleTts!! else t
         // Skutočný mužský hlas netreba prehlbovať.
         engine.setSpeechRate(rate(text, male && !real))

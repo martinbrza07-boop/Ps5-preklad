@@ -124,8 +124,48 @@ object VoiceAnalyzer {
         }
     }
 
+    /** Uloží posledných [seconds] s zachyteného zvuku ako WAV (na vypočutie – diagnostika). */
+    fun dump(dir: java.io.File, seconds: Int = 5): java.io.File? {
+        val n = SR * seconds
+        val pcm = ShortArray(n)
+        synchronized(lock) {
+            if (writePos < n) return null
+            val start = writePos - n
+            for (i in 0 until n) pcm[i] = ring[((start + i) % BUF).toInt()]
+        }
+        val f = java.io.File(dir, "zachyteny-zvuk.wav")
+        val bb = ByteBuffer.allocate(44 + n * 2).order(ByteOrder.LITTLE_ENDIAN)
+        bb.put("RIFF".toByteArray()); bb.putInt(36 + n * 2); bb.put("WAVE".toByteArray())
+        bb.put("fmt ".toByteArray()); bb.putInt(16); bb.putShort(1); bb.putShort(1)
+        bb.putInt(SR); bb.putInt(SR * 2); bb.putShort(2); bb.putShort(16)
+        bb.put("data".toByteArray()); bb.putInt(n * 2)
+        for (v in pcm) bb.putShort(v)
+        f.writeBytes(bb.array())
+        return f
+    }
+
+    /** Pásmový filter 80–900 Hz (potlačí basy hudby a vysoké zvuky, ostane hlas). */
+    private fun bandpass(x: FloatArray) {
+        fun biquad(b0: Float, b1: Float, b2: Float, a1: Float, a2: Float) {
+            var x1 = 0f; var x2 = 0f; var y1 = 0f; var y2 = 0f
+            for (i in x.indices) {
+                val y = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+                x2 = x1; x1 = x[i]; y2 = y1; y1 = y; x[i] = y
+            }
+        }
+        fun coeffs(hp: Boolean, f0: Float) {
+            val w = (2 * Math.PI * f0 / SR).toFloat()
+            val cosw = kotlin.math.cos(w); val alpha = kotlin.math.sin(w) / (2 * 0.707f)
+            val a0 = 1 + alpha
+            if (hp) biquad((1 + cosw) / 2 / a0, -(1 + cosw) / a0, (1 + cosw) / 2 / a0, -2 * cosw / a0, (1 - alpha) / a0)
+            else biquad((1 - cosw) / 2 / a0, (1 - cosw) / a0, (1 - cosw) / 2 / a0, -2 * cosw / a0, (1 - alpha) / a0)
+        }
+        coeffs(true, 80f); coeffs(true, 80f)
+        coeffs(false, 900f); coeffs(false, 900f)
+    }
+
     /** Odhad rodu z posledných [windowMs] ms zvuku. */
-    fun estimate(windowMs: Int = 1300): Estimate {
+    fun estimate(windowMs: Int = 1500): Estimate {
         val n = SR * windowMs / 1000
         val x = FloatArray(n)
         synchronized(lock) {
@@ -133,11 +173,11 @@ object VoiceAnalyzer {
             val start = writePos - n
             for (i in 0 until n) x[i] = ring[((start + i) % BUF).toInt()] / 32768f
         }
+        bandpass(x)
         val frame = 640          // 40 ms
         val hop = 320            // 20 ms
         val minLag = SR / 400    // 400 Hz
         val maxLag = SR / 70     // 70 Hz
-        // energia rámcov – berieme len tie hlasnejšie (reč, nie ticho)
         val energies = ArrayList<Float>()
         var pos = 0
         while (pos + frame + maxLag <= n) {
@@ -147,33 +187,40 @@ object VoiceAnalyzer {
         }
         if (energies.isEmpty()) return Estimate(null, 0, 0)
         val sorted = energies.sorted()
-        val thr = maxOf(sorted[sorted.size / 2], 0.01f)
+        val loud = sorted[(sorted.size * 0.9).toInt().coerceAtMost(sorted.size - 1)]
+        val thr = maxOf(loud * 0.35f, 0.002f)
         val pitches = ArrayList<Float>()
-        val d = FloatArray(maxLag + 1)
+        val d = FloatArray(maxLag + 2)
         pos = 0
         var fi = 0
+        var checked = 0
         while (pos + frame + maxLag <= n) {
             if (energies[fi] >= thr) {
-                // YIN: rozdielová funkcia + kumulatívna normalizácia
+                checked++
                 d[0] = 1f
                 var running = 0f
-                var tauFound = -1
                 for (tau in 1..maxLag) {
-                    var s = 0f
-                    for (i in pos until pos + frame) { val df = x[i] - x[i + tau]; s += df * df }
-                    running += s
-                    d[tau] = if (running > 0f) s * tau / running else 1f
+                    var sum = 0f
+                    for (i in pos until pos + frame) { val df = x[i] - x[i + tau]; sum += df * df }
+                    running += sum
+                    d[tau] = if (running > 0f) sum * tau / running else 1f
                 }
+                // YIN: prvé minimum pod prahom, inak globálne minimum, ak je dosť výrazné
+                var tauFound = -1
                 var tau = minLag
                 while (tau < maxLag) {
-                    if (d[tau] < 0.15f) {
+                    if (d[tau] < 0.2f) {
                         while (tau + 1 < maxLag && d[tau + 1] < d[tau]) tau++
                         tauFound = tau; break
                     }
                     tau++
                 }
-                if (tauFound > 0) {
-                    // parabolické spresnenie
+                if (tauFound < 0) {
+                    var best = minLag
+                    for (t in minLag until maxLag) if (d[t] < d[best]) best = t
+                    if (d[best] < 0.35f) tauFound = best
+                }
+                if (tauFound in (minLag + 1) until maxLag) {
                     val a = d[tauFound - 1]; val b = d[tauFound]; val c = d[tauFound + 1]
                     val den = a + c - 2 * b
                     val t = if (den != 0f) tauFound + (a - c) / (2 * den) else tauFound.toFloat()
@@ -182,12 +229,13 @@ object VoiceAnalyzer {
             }
             pos += hop; fi++
         }
-        if (pitches.size < 6) return Estimate(null, 0, pitches.size)
+        Log.i(TAG, "Odhad: hlasité rámce=$checked, s výškou=${pitches.size}, max hlasitosť=${"%.3f".format(loud)}")
+        if (pitches.size < 4) return Estimate(null, 0, pitches.size)
         pitches.sort()
         val med = pitches[pitches.size / 2]
         val g = when {
-            med < 158f -> 'm'
-            med > 178f -> 'f'
+            med < 160f -> 'm'
+            med > 175f -> 'f'
             else -> null
         }
         return Estimate(g, med.toInt(), pitches.size)

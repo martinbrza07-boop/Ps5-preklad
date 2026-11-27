@@ -45,6 +45,11 @@ class Prefs(ctx: Context) {
         get() = int("rate", 115)
         set(v) = setInt("rate", v)
 
+    /** Mužský hlas: 0 = prehĺbený hlas telefónu, 1 = doplnkový hlas „Jirka“. */
+    var maleVoice: Int
+        get() = int("maleVoice", 0)
+        set(v) = setInt("maleVoice", v)
+
     /** Hlasitosť dabingu v % (100 = pôvodná, až 500 = zosilnený). */
     var dubVolume: Int
         get() = int("dubVolume", 100)
