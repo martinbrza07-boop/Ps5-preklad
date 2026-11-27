@@ -116,6 +116,12 @@ object Engine {
         worker.execute { server.broadcast(JSONObject().put("type", "clear")) }
     }
 
+    /** Pri teste sa použije hlas podľa prepínača (Muž/Žena), pri „Automaticky“ sa striedajú. */
+    private var testToggle = false
+    private fun testGender(): Char = when (prefs.voiceMode) {
+        1 -> 'm'; 2 -> 'f'; else -> { testToggle = !testToggle; if (testToggle) 'm' else 'f' }
+    }
+
     /** Skúšobná replika bez PS5 – overí spojenie s TV a hlas. */
     fun test() {
         worker.execute {
@@ -123,8 +129,8 @@ object Engine {
             val tr = if (prefs.lang == "sk") "Ahoj! Toto je skúška titulkov a dabingu." else "Ahoj! Tohle je zkouška titulků a dabingu."
             server.broadcast(JSONObject().put("type", "sub").put("id", id).put("text", tr).put("orig", "Hello! This is a subtitle and dubbing test."))
             when (prefs.dub) {
-                1 -> dubber.speakOnPhone(id, tr)
-                2 -> dubber.synthForTv(id, tr)
+                1 -> dubber.speakOnPhone(id, tr, testGender())
+                2 -> dubber.synthForTv(id, tr, testGender())
             }
             main.post { ui?.onSubtitle("(test)", tr) }
         }
