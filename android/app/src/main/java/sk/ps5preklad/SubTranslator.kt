@@ -14,25 +14,23 @@ import java.net.URL
 import java.util.concurrent.TimeUnit
 
 /**
- * Preklad titulkov.
- *  - Bez kľúča: offline preklad Google ML Kit priamo v telefóne (zadarmo, rýchly).
- *  - S kľúčom Gemini: AI preklad, ktorý pozná predchádzajúce repliky a názov hry
- *    a navyše odhadne, či hovorí muž alebo žena. Pri chybe alebo prekročení
- *    bezplatného limitu sa na chvíľu použije offline preklad.
+ * Preklad titulkov v dvoch krokoch:
+ *  - [offline]: Google ML Kit priamo v telefóne – okamžitý, bez internetu,
+ *  - [ai]: Google Gemini (ak je zadaný kľúč) – prirodzenejší, pozná predchádzajúce
+ *    repliky, mená a rod. Pri chybe alebo vyčerpanom limite sa na chvíľu vypne.
  */
 class SubTranslator(private val prefs: Prefs) {
-    /** gender: 'm' = muž, 'f' = žena, null = nevie sa. */
-    data class Result(val text: String, val gender: Char?)
-
     private val TAG = "SubTranslator"
     private var mlkit: Translator? = null
     private var mlkitLang: String? = null
     private val history = ArrayDeque<Pair<String, String>>()
-    private val cache = object : LinkedHashMap<String, Result>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Result>?) = size > 300
-    }
-    /** Po chybe/limite Gemini sa do tohto času používa offline preklad. */
+    private val offlineCache = lru()
+    private val aiCache = lru()
     private var geminiPausedUntil = 0L
+
+    private fun lru() = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 400
+    }
 
     /** Pripraví offline model (prvýkrát ho stiahne, cca 30 MB). Volať mimo hlavného vlákna. */
     @Synchronized
@@ -50,7 +48,7 @@ class SubTranslator(private val prefs: Prefs) {
         return try {
             Tasks.await(t.downloadModelIfNeeded(DownloadConditions.Builder().build()), 5, TimeUnit.MINUTES)
             mlkit = t; mlkitLang = lang
-            cache.clear()
+            offlineCache.clear(); aiCache.clear()
             true
         } catch (e: Exception) {
             Log.e(TAG, "Model sa nestiahol", e)
@@ -61,49 +59,61 @@ class SubTranslator(private val prefs: Prefs) {
 
     val geminiActive: Boolean get() = prefs.geminiKey.isNotEmpty() && System.currentTimeMillis() >= geminiPausedUntil
 
-    /** Preloží jednu repliku (bez mena hovoriaceho). Volať mimo hlavného vlákna. */
+    /** Okamžitý offline preklad. Volať mimo hlavného vlákna. */
     @Synchronized
-    fun translate(text: String, speaker: String? = null): Result {
-        val key = (speaker ?: "") + "|" + text
-        cache[key]?.let { return it }
-        var result: Result? = null
-        if (geminiActive) {
-            result = try { gemini(text, speaker) } catch (e: Exception) {
-                val msg = e.message ?: ""
-                Log.w(TAG, "Gemini zlyhal, používam offline preklad: $msg")
-                // Pri limite (429) alebo chybe kľúča počkáme, aby sme nespomaľovali každú repliku.
-                geminiPausedUntil = System.currentTimeMillis() + if (msg.contains("429")) 60_000 else 20_000
-                if (msg.contains("429")) Engine.status("Bezplatný limit Gemini je na chvíľu vyčerpaný – prekladám offline.")
-                null
-            }
+    fun offline(text: String): String {
+        offlineCache[text]?.let { return it }
+        val t = try {
+            prepare()
+            mlkit?.let { Tasks.await(it.translate(text), 4, TimeUnit.SECONDS) }
+        } catch (e: Exception) {
+            Log.e(TAG, "Offline preklad zlyhal", e); null
         }
-        if (result == null || result.text.isBlank()) {
-            val t = try {
-                prepare()
-                mlkit?.let { Tasks.await(it.translate(text), 4, TimeUnit.SECONDS) }
-            } catch (e: Exception) {
-                Log.e(TAG, "Offline preklad zlyhal", e); null
-            }
-            result = Result(t?.trim().takeUnless { it.isNullOrEmpty() } ?: text, null)
+        val out = t?.trim().takeUnless { it.isNullOrEmpty() } ?: text
+        offlineCache[text] = out
+        return out
+    }
+
+    private fun key(text: String, speaker: String?) = (speaker ?: "") + "|" + prefs.lang + "|" + text
+
+    @Synchronized
+    fun cachedAi(text: String, speaker: String?): String? = aiCache[key(text, speaker)]
+
+    /** Presnejší AI preklad (Gemini). Vráti null, ak nie je dostupný. Volať mimo hlavného vlákna. */
+    fun ai(text: String, speaker: String?): String? {
+        if (!geminiActive) return null
+        val k = key(text, speaker)
+        synchronized(this) { aiCache[k]?.let { return it } }
+        val result = try {
+            gemini(text, speaker)
+        } catch (e: Exception) {
+            val msg = e.message ?: ""
+            Log.w(TAG, "Gemini zlyhal: $msg")
+            geminiPausedUntil = System.currentTimeMillis() + if (msg.contains("429")) 60_000 else 20_000
+            if (msg.contains("429")) Engine.status("Bezplatný limit Gemini je na chvíľu vyčerpaný – prekladám offline.")
+            null
+        }?.takeIf { it.isNotBlank() } ?: return null
+        synchronized(this) {
+            aiCache[k] = result
+            history.addLast((if (speaker != null) "$speaker: $text" else text) to result)
+            while (history.size > 10) history.removeFirst()
         }
-        cache[key] = result
-        history.addLast((if (speaker != null) "$speaker: $text" else text) to result.text)
-        while (history.size > 8) history.removeFirst()
         return result
     }
 
-    private fun gemini(text: String, speaker: String?): Result {
+    private fun gemini(text: String, speaker: String?): String {
         val langName = if (prefs.lang == "sk") "Slovak" else "Czech"
         val game = prefs.gameName
-        val ctx = history.joinToString("\n") { "EN: ${it.first}\n${langName.take(2).uppercase()}: ${it.second}" }
+        val ctx = synchronized(this) {
+            history.joinToString("\n") { "EN: ${it.first}\n${langName.take(2).uppercase()}: ${it.second}" }
+        }
         val prompt = buildString {
-            append("You translate English video game subtitles into natural spoken $langName for on-screen subtitles and voice dubbing.\n")
-            if (game.isNotEmpty()) append("The game is \"$game\". Keep character and place names as in the game.\n")
-            append("Rules: translate meaning, not word by word; keep it short; fix obvious OCR errors; ")
-            append("use correct grammatical gender of the speaker and addressee.\n")
-            append("Also decide the gender of the person SPEAKING this line from the speaker name, the game and the context: ")
-            append("\"m\" for male, \"f\" for female, \"u\" if unknown.\n")
-            append("Answer ONLY with JSON: {\"t\": \"<translation>\", \"g\": \"m|f|u\"}\n")
+            append("You translate English video game subtitles into natural $langName for on-screen subtitles.\n")
+            if (game.isNotEmpty()) append("The game is \"$game\". Keep character, place and item names as in the game.\n")
+            append("Rules: translate meaning, not word by word; keep it concise so it can be read quickly; ")
+            append("fix obvious OCR errors; use correct grammatical gender of speaker and addressee from context; ")
+            append("keep the tone (swearing, humor, formality).\n")
+            append("Answer ONLY with JSON: {\"t\": \"<translation>\"}\n")
             if (ctx.isNotEmpty()) append("\nPrevious lines for context:\n$ctx\n")
             append("\nNew line")
             if (speaker != null) append(" (spoken by $speaker)")
@@ -138,11 +148,13 @@ class SubTranslator(private val prefs: Prefs) {
             if (!p.optBoolean("thought", false)) sb.append(p.optString("text"))
         }
         val raw = sb.toString().trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-        val json = JSONObject(raw)
-        val t = json.optString("t").trim().trim('"', '„', '“').trim()
-        val g = json.optString("g").lowercase().firstOrNull()
-        return Result(t, if (g == 'm' || g == 'f') g else null)
+        return try {
+            JSONObject(raw).optString("t")
+        } catch (_: Exception) {
+            raw
+        }.trim().trim('"', '„', '“').trim()
     }
 
+    @Synchronized
     fun resetContext() { history.clear() }
 }

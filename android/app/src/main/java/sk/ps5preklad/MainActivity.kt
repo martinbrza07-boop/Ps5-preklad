@@ -32,7 +32,7 @@ class MainActivity : Activity(), Engine.Ui {
     private lateinit var statusDot: View
     private lateinit var pillPs5: TextView
     private lateinit var pillTv: TextView
-    private lateinit var pillVoice: TextView
+    private lateinit var pillAi: TextView
     private lateinit var startBtn: TextView
     private lateinit var tvAddress: TextView
     private lateinit var preview: ImageView
@@ -42,10 +42,7 @@ class MainActivity : Activity(), Engine.Ui {
     private lateinit var pairBody: LinearLayout
     private lateinit var accountEdit: EditText
     private lateinit var hostEdit: EditText
-    private lateinit var speakerList: LinearLayout
     private lateinit var aiState: TextView
-    private lateinit var maleState: TextView
-    private lateinit var maleBtn: TextView
     private var clients = 0
     private var connected = false
 
@@ -68,7 +65,6 @@ class MainActivity : Activity(), Engine.Ui {
     override fun onResume() {
         super.onResume()
         Engine.ui = this
-        Engine.dubber.initMale()
         clients = Engine.server.clientCount
         accountEdit.setText(prefs.accountId)
         if (!CaptureService.running) connected = false
@@ -76,8 +72,7 @@ class MainActivity : Activity(), Engine.Ui {
             when {
                 CaptureService.running -> if (connected) "Pripojené k PS5 – prekladám" else "Beží…"
                 !prefs.paired -> "Najprv spáruj telefón s PS5 (dole)."
-                Engine.dubber.ready -> "Pripravené. Stlač Spustiť."
-                else -> Engine.dubber.status
+                else -> "Pripravené. Stlač Spustiť."
             }
         )
     }
@@ -97,11 +92,11 @@ class MainActivity : Activity(), Engine.Ui {
 
         // Hlavička
         root.addView(k.text("PS5 Preklad", 30f, TEXT, true))
-        root.addView(k.text("České titulky a dabing k hrám", 14f, SUB), k.lp(bottom = 18))
+        root.addView(k.text("České titulky k hrám na PS5", 14f, SUB), k.lp(bottom = 18))
 
         buildHero(root)
         buildLive(root)
-        buildVoice(root)
+        buildTranslation(root)
         buildAi(root)
         buildPairing(root)
 
@@ -128,8 +123,8 @@ class MainActivity : Activity(), Engine.Ui {
         val pills = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         pillPs5 = k.pill("PS5", SUB)
         pillTv = k.pill("TV", SUB)
-        pillVoice = k.pill("Hlas", SUB)
-        for (p in listOf(pillPs5, pillTv, pillVoice)) {
+        pillAi = k.pill("AI", SUB)
+        for (p in listOf(pillPs5, pillTv, pillAi)) {
             pills.addView(p, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = k.dp(8) })
         }
         c.addView(pills, k.lp(top = 12, bottom = 16))
@@ -138,7 +133,7 @@ class MainActivity : Activity(), Engine.Ui {
         c.addView(startBtn)
 
         val two = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        two.addView(k.secondaryButton("🔊  Test do TV") { Engine.test() }, k.weight(top = 10, end = 5))
+        two.addView(k.secondaryButton("📺  Test do TV") { Engine.test() }, k.weight(top = 10, end = 5))
         two.addView(k.secondaryButton("🧾  Záznam") { showLog() }, k.weight(top = 10, start = 5))
         c.addView(two)
 
@@ -187,6 +182,13 @@ class MainActivity : Activity(), Engine.Ui {
         k.slider(c, "Veľkosť písma", 24, 90, prefs.fontSize, " px") {
             prefs.fontSize = it; Engine.pushConfig(); redrawPreview()
         }
+        k.slider(c, "Tmavosť pozadia titulkov", 0, 100, prefs.subBg, " %") {
+            prefs.subBg = it; Engine.pushConfig(); redrawPreview()
+        }
+        k.label(c, "Anglický originál pod prekladom")
+        k.segmented(c, listOf("Skryť", "Zobraziť"), if (prefs.showOrig) 1 else 0) { i ->
+            prefs.showOrig = i == 1; Engine.pushConfig()
+        }
         redrawPreview()
     }
 
@@ -223,7 +225,7 @@ class MainActivity : Activity(), Engine.Ui {
         val top = bottom - boxH
         val l = w / 2f - tw / 2 - padX; val r = w / 2f + tw / 2 + padX
         val rr = 10f * scale
-        cv.drawRoundRect(l, top, r, bottom, rr, rr, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xB8000000.toInt() })
+        cv.drawRoundRect(l, top, r, bottom, rr, rr, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = ((p.subBg * 255 / 100) shl 24) })
         cv.drawRoundRect(l, top, r, bottom, rr, rr, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = GREEN; style = android.graphics.Paint.Style.STROKE; strokeWidth = 2.5f * s
         })
@@ -231,52 +233,14 @@ class MainActivity : Activity(), Engine.Ui {
         preview.setImageBitmap(bmp)
     }
 
-    private fun buildVoice(root: LinearLayout) {
+    private fun buildTranslation(root: LinearLayout) {
         val c = k.card(root)
-        k.cardTitle(c, "🎙️", "Preklad a dabing")
-        k.label(c, "Jazyk")
+        k.cardTitle(c, "🌍", "Jazyk prekladu")
         k.segmented(c, listOf("Čeština", "Slovenčina"), if (prefs.lang == "sk") 1 else 0) { i ->
             prefs.lang = if (i == 1) "sk" else "cs"
             Thread { Engine.translator.prepare() }.start()
-            Engine.dubber.applyLanguage()
             Engine.translator.resetContext()
         }
-        k.label(c, "Dabing")
-        k.segmented(c, listOf("Vypnutý", "Telefón", "Televízor"), prefs.dub) { i ->
-            prefs.dub = i
-            if (i != 1) Engine.dubber.stop()
-            Engine.pushConfig()
-        }
-        k.note(c, "Televízor: hlas ide z reproduktorov TV. Telefón: napríklad do Bluetooth slúchadiel.")
-        k.slider(c, "Hlasitosť dabingu", 0, 500, prefs.dubVolume, " %") { prefs.dubVolume = it }
-        k.slider(c, "Rýchlosť reči", 70, 200, prefs.rate, " %") { prefs.rate = it }
-
-        k.label(c, "Hlas postáv")
-        k.segmented(c, listOf("Automaticky", "Muž", "Žena"), prefs.voiceMode) { i -> prefs.voiceMode = i }
-        k.note(c, "Automaticky: aplikácia počúva hlas v hre a podľa jeho výšky pozná, či hovorí muž alebo žena. Keď hlas nie je počuť (hudba, šepot), pomôže meno postavy v titulku alebo Gemini.")
-        k.label(c, "Mužský hlas")
-        k.segmented(c, listOf("Prehĺbený (pôvodný)", "Jirka (doplnok)"), prefs.maleVoice) { i -> prefs.maleVoice = i; refresh() }
-        val mrow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        mrow.addView(k.text("Doplnok Jirka", 14f, SUB), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        maleState = k.pill("", SUB)
-        mrow.addView(maleState)
-        c.addView(mrow, k.lp(top = 8))
-        maleBtn = k.secondaryButton("⬇  Stiahnuť hlas Jirka (83 MB)") {
-            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Dubber.MALE_ENGINE_URL)))
-            Toast.makeText(this, "Po stiahnutí súbor otvor a nainštaluj, potom ho raz spusti.", Toast.LENGTH_LONG).show()
-        }
-        c.addView(maleBtn, k.lp(top = 8))
-
-        k.label(c, "Kontrola rozpoznávania")
-        c.addView(k.secondaryButton("🎧  Prehrať, čo počuje aplikácia (5 s)") { playCaptured() }, k.lp(top = 2))
-        k.note(c, "Stlač počas rozhovoru v hre. Mal by si počuť zvuk hry (hlasy). Ak je tam ticho alebo šum, napíš mi.")
-        c.addView(k.secondaryButton("↺  Naučiť hlasy nanovo (nová hra)") {
-            VoiceAnalyzer.resetLearning(); prefs.setSpeakers(emptyMap()); rebuildSpeakers()
-            Toast.makeText(this, "Hranica hlasov sa naučí znova počas hrania.", Toast.LENGTH_SHORT).show()
-        }, k.lp(top = 8))
-        speakerList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        c.addView(speakerList)
-        rebuildSpeakers()
     }
 
     private fun buildAi(root: LinearLayout) {
@@ -380,7 +344,8 @@ class MainActivity : Activity(), Engine.Ui {
 
         k.setPill(pillPs5, if (running && connected) "● PS5" else "○ PS5", if (running && connected) GREEN else SUB)
         k.setPill(pillTv, if (clients > 0) "● TV" else "○ TV", if (clients > 0) GREEN else SUB)
-        k.setPill(pillVoice, if (Engine.dubber.ready) "● Hlas" else "○ Hlas", if (Engine.dubber.ready) GREEN else AMBER)
+        val ai = Engine.translator.geminiActive
+        k.setPill(pillAi, if (ai) "● AI preklad" else "○ Offline preklad", if (ai) GREEN else SUB)
 
         val ip = localIpAddress()
         tvAddress.text = if (ip != null) "📺  Adresa pre aplikáciu v TV:  $ip" else "Telefón nie je pripojený k Wi-Fi."
@@ -388,11 +353,6 @@ class MainActivity : Activity(), Engine.Ui {
         if (::pairState.isInitialized) {
             if (prefs.paired) k.setPill(pairState, "✓ ${prefs.ps5Name}", GREEN)
             else k.setPill(pairState, "Nespárované", AMBER)
-        }
-        if (::maleState.isInitialized) {
-            val d = Engine.dubber
-            if (d.maleReady) { k.setPill(maleState, "Nainštalovaný", GREEN); maleBtn.visibility = View.GONE }
-            else { k.setPill(maleState, "Nenainštalovaný", SUB); maleBtn.visibility = if (prefs.maleVoice == 1) View.VISIBLE else View.GONE }
         }
         if (::aiState.isInitialized) {
             if (prefs.geminiKey.isNotEmpty()) k.setPill(aiState, "Zapnuté", GREEN) else k.setPill(aiState, "Vypnuté", SUB)
@@ -414,41 +374,10 @@ class MainActivity : Activity(), Engine.Ui {
         startBtn.postDelayed({ refresh() }, 600)
     }
 
-    private fun rebuildSpeakers() {
-        speakerList.removeAllViews()
-        val map = prefs.speakers()
-        if (map.isEmpty()) {
-            speakerList.addView(k.text("Zatiaľ žiadne zapamätané postavy.", 13f, SUB), k.lp(top = 4))
-            return
-        }
-        for ((name, g) in map) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                background = k.ripple(k.rounded(CARD2, 14, Kit.LINE), 14)
-                setPadding(k.dp(14), k.dp(10), k.dp(10), k.dp(10))
-                isClickable = true
-                setOnClickListener {
-                    val m = prefs.speakers()
-                    m[name] = if (m[name] == 'm') 'f' else 'm'
-                    prefs.setSpeakers(m)
-                    rebuildSpeakers()
-                }
-            }
-            row.addView(k.text(name, 15f, TEXT, true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(if (g == 'm') k.pill("♂ muž", ACCENT2) else k.pill("♀ žena", 0xFFFF6FB5.toInt()))
-            speakerList.addView(row, k.lp(top = 6))
-        }
-        speakerList.addView(k.secondaryButton("Zabudnúť všetky postavy") {
-            prefs.setSpeakers(emptyMap()); rebuildSpeakers()
-        }, k.lp(top = 10))
-    }
-
-    // ================= Akcie =================
-
     private fun showLog() {
         val text = try {
             val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "400", "-v", "time",
-                "ChiakiBridge:V", "CaptureService:V", "SubTranslator:V", "Dubber:V", "VoiceAnalyzer:V", "Engine:V", "AndroidRuntime:E", "libc:F", "DEBUG:F", "*:S"))
+                "ChiakiBridge:V", "CaptureService:V", "SubTranslator:V", "AndroidRuntime:E", "libc:F", "DEBUG:F", "*:S"))
             p.inputStream.bufferedReader().readText().ifBlank { "(záznam je prázdny)" }
         } catch (e: Exception) { "Záznam sa nepodarilo načítať: ${e.message}" }
         val tv = TextView(this).apply {
@@ -464,28 +393,6 @@ class MainActivity : Activity(), Engine.Ui {
             }
             .setNegativeButton("Zavrieť", null)
             .show()
-    }
-
-    private var capturedPlayer: android.media.MediaPlayer? = null
-
-    private fun playCaptured() {
-        if (!VoiceAnalyzer.receiving) {
-            Toast.makeText(this, "Zo PS5 zatiaľ neprichádza žiadny zvuk. Je spustený preklad?", Toast.LENGTH_LONG).show()
-            return
-        }
-        val f = VoiceAnalyzer.dump(cacheDir) ?: run {
-            Toast.makeText(this, "Ešte nie je zachytených 5 sekúnd zvuku.", Toast.LENGTH_SHORT).show(); return
-        }
-        val e = VoiceAnalyzer.estimate(3000)
-        Toast.makeText(this, if (e.hz > 0) "Nameraná výška hlasu: ${e.hz} Hz (hranica muž/žena: ${VoiceAnalyzer.threshold.toInt()} Hz)" else "Hlas sa nepodarilo zmerať (${e.voicedFrames} rámcov)", Toast.LENGTH_LONG).show()
-        try {
-            capturedPlayer?.release()
-            capturedPlayer = android.media.MediaPlayer().apply {
-                setDataSource(f.absolutePath); prepare(); start()
-            }
-        } catch (ex: Exception) {
-            Toast.makeText(this, "Prehrávanie zlyhalo: ${ex.message}", Toast.LENGTH_LONG).show()
-        }
     }
 
     private fun findPs5() {
@@ -554,8 +461,6 @@ class MainActivity : Activity(), Engine.Ui {
         redrawPreview()
         ocrText.text = ocr.ifEmpty { "(nič)" }
     }
-
-    override fun onSpeakersChanged() = rebuildSpeakers()
 
     override fun onClients(count: Int) {
         clients = count

@@ -118,7 +118,7 @@ class CaptureService : Service() {
             .addAction(Notification.Action.Builder(null, "Zastaviť", stopPi).build())
             .setOngoing(true)
             .build()
-        startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
     }
 
     private fun acquireLocks() {
@@ -155,10 +155,6 @@ class CaptureService : Service() {
                 }
             }
         }
-
-        override fun onAudioHeader(channels: Int, rate: Int, frameSize: Int) = VoiceAnalyzer.onHeader(channels, rate, frameSize)
-
-        override fun onAudioFrame(data: ByteArray) = VoiceAnalyzer.onFrame(data)
 
         override fun onLoginPinRequest(incorrect: Boolean) {
             val code = Engine.prefs.ps5Passcode
@@ -322,7 +318,7 @@ class CaptureService : Service() {
             val le = lastEmitted
             if (le == null || similarity(le, best) < 0.8) {
                 lastEmitted = best
-                Engine.publish(best, candidateSince)
+                Engine.publish(best)
             }
         }
     }

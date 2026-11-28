@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Most medzi aplikáciou PS5 Preklad a knižnicou Chiaki (Remote Play protokol).
-// Pripojí sa k PS5 na pozadí, prijatý obraz dekóduje do Surface (ImageReader),
-// z ktorého aplikácia číta titulky. Zvuk sa zámerne neprehráva.
+// Pripojí sa k PS5 na pozadí, prijatý obraz dekóduje do Surface,
+// z ktorého aplikácia číta titulky. Zvuk sa nespracúva – hra znie normálne z TV.
 
 #include <jni.h>
 #include <android/log.h>
@@ -209,8 +209,6 @@ typedef struct
 	jmethodID on_connected;
 	jmethodID on_quit;
 	jmethodID on_pin;
-	jmethodID on_audio_header;
-	jmethodID on_audio_frame;
 	char *host;
 } Bridge;
 
@@ -259,35 +257,6 @@ static void event_cb(ChiakiEvent *event, void *user)
 		(*env)->ExceptionClear(env);
 	if(did_attach)
 		(*g_vm)->DetachCurrentThread(g_vm);
-}
-
-/* ---- Zvuk: Opus pakety sa posielajú do aplikácie na rozpoznanie hlasu (neprehrávajú sa) ---- */
-
-static void audio_header_cb(ChiakiAudioHeader *header, void *user)
-{
-	Bridge *b = user;
-	JNIEnv *env = attach_persistent();
-	if(!env || !b->on_audio_header)
-		return;
-	(*env)->CallVoidMethod(env, b->listener, b->on_audio_header, (jint)header->channels, (jint)header->rate, (jint)header->frame_size);
-	if((*env)->ExceptionCheck(env))
-		(*env)->ExceptionClear(env);
-}
-
-static void audio_frame_cb(uint8_t *buf, size_t buf_size, void *user)
-{
-	Bridge *b = user;
-	JNIEnv *env = attach_persistent();
-	if(!env || !b->on_audio_frame)
-		return;
-	jbyteArray arr = (*env)->NewByteArray(env, (jsize)buf_size);
-	if(!arr)
-		return;
-	(*env)->SetByteArrayRegion(env, arr, 0, (jsize)buf_size, (const jbyte *)buf);
-	(*env)->CallVoidMethod(env, b->listener, b->on_audio_frame, arr);
-	(*env)->DeleteLocalRef(env, arr);
-	if((*env)->ExceptionCheck(env))
-		(*env)->ExceptionClear(env);
 }
 
 static int unhex(const char *s, uint8_t *out, size_t len)
@@ -372,19 +341,9 @@ JNIEXPORT jlong JNICALL FN(sessionStart)(JNIEnv *env, jclass cls, jstring host_s
 	b->on_connected = (*env)->GetMethodID(env, lc, "onConnected", "()V");
 	b->on_quit = (*env)->GetMethodID(env, lc, "onQuit", "(ILjava/lang/String;)V");
 	b->on_pin = (*env)->GetMethodID(env, lc, "onLoginPinRequest", "(Z)V");
-	b->on_audio_header = (*env)->GetMethodID(env, lc, "onAudioHeader", "(III)V");
-	b->on_audio_frame = (*env)->GetMethodID(env, lc, "onAudioFrame", "([B)V");
 
 	chiaki_session_set_event_cb(&b->session, event_cb, b);
 	chiaki_session_set_video_sample_cb(&b->session, android_chiaki_video_decoder_video_sample, &b->decoder);
-	// Zvuk sa neprehráva – iba sa analyzuje výška hlasu (muž/žena).
-	ChiakiAudioSink sink;
-	memset(&sink, 0, sizeof(sink));
-	sink.user = b;
-	sink.header_cb = audio_header_cb;
-	sink.frame_cb = audio_frame_cb;
-	chiaki_session_set_audio_sink(&b->session, &sink);
-
 	err = chiaki_session_start(&b->session);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{

@@ -56,21 +56,6 @@ jobs:
           mkdir -p out
           ares-package webos -o out
 
-      - name: Mužský hlas (offline Piper „Jirka“ zo sherpa-onnx)
-        continue-on-error: true
-        run: |
-          API=https://huggingface.co/api/models/csukuangfj/sherpa-onnx-apk/tree/main/tts-engine-new
-          VERS=$(curl -sfL "$API" | jq -r '.[] | select(.type=="directory") | .path' | sed 's#.*/##' | sort -V -r)
-          echo "Verzie: $VERS"
-          for v in $VERS; do
-            F="sherpa-onnx-$v-arm64-v8a-cs-tts-engine-vits-piper-cs_CZ-jirka-medium.apk"
-            if curl -sfL -o out/ps5-preklad-muzsky-hlas.apk "https://huggingface.co/csukuangfj/sherpa-onnx-apk/resolve/main/tts-engine-new/$v/$F"; then
-              echo "Stiahnuté: $F"; break
-            fi
-            rm -f out/ps5-preklad-muzsky-hlas.apk
-          done
-          ls -la out/
-
       - name: Zverejniť na stránke Releases
         env:
           GH_TOKEN: ${{ github.token }}

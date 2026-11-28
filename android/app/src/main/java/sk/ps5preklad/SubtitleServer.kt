@@ -3,7 +3,6 @@ package sk.ps5preklad
 import android.util.Log
 import org.json.JSONObject
 import java.io.BufferedReader
-import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStream
 import java.net.Inet4Address
@@ -15,9 +14,9 @@ import kotlin.concurrent.thread
 
 /**
  * Malý HTTP server v telefóne. Televízor sa naň pripojí a dostáva titulky
- * cez Server-Sent Events (/events) a zvuk dabingu ako WAV súbory (/audio/...).
+ * cez Server-Sent Events (/events).
  */
-class SubtitleServer(private val audioDir: File) {
+class SubtitleServer {
     companion object {
         const val PORT = 8765
         private const val TAG = "SubtitleServer"
@@ -118,16 +117,6 @@ class SubtitleServer(private val audioDir: File) {
                     // Čakáme, kým klient nezavrie spojenie.
                     try { while (s.getInputStream().read() != -1) { } } catch (_: Exception) {}
                     remove(c)
-                }
-                path.startsWith("/audio/") -> {
-                    val name = path.removePrefix("/audio/")
-                    val f = File(audioDir, name)
-                    if (name.contains("/") || name.contains("..") || !f.exists()) {
-                        respond(out, 404, "text/plain", "nenajdene".toByteArray())
-                    } else {
-                        respond(out, 200, "audio/wav", f.readBytes())
-                    }
-                    s.close()
                 }
                 else -> {
                     val html = "<html><meta charset='utf-8'><body style='font-family:sans-serif'>" +

@@ -1,5 +1,5 @@
 /* PS5 Preklad – prijímač pre LG webOS.
- * Zobrazuje obraz z HDMI (PS5), české titulky z telefónu a prehráva dabing.
+ * Zobrazuje obraz z HDMI (PS5) a české titulky z telefónu.
  * Písané pre webOS 6 (Chromium 79) – bez novších JS konštrukcií.
  */
 (function () {
@@ -24,12 +24,11 @@
     ip: load('ip', ''),
     port: load('hdmi', '1'),
     showOrig: load('orig', '0') === '1',
-    duck: load('duck', '0') === '1',
-    audioMode: load('audioMode', 'webaudio'),
     fontSize: parseInt(load('font', '46'), 10) || 46,
     pos: parseInt(load('pos', '7'), 10),
-    dub: true
+    bg: parseInt(load('bg', '72'), 10)
   };
+  var lastId = 0;
 
   /* ---------- HDMI obraz ---------- */
   function startHdmi() {
@@ -48,6 +47,9 @@
   function applyFont() {
     sub.style.fontSize = cfg.fontSize + 'px';
     subWrap.style.bottom = (isNaN(cfg.pos) ? 7 : cfg.pos) + '%';
+    var a = (isNaN(cfg.bg) ? 72 : cfg.bg) / 100;
+    sub.style.background = 'rgba(0,0,0,' + a + ')';
+    sub.style.textShadow = a < 0.3 ? '0 0 6px #000, 0 2px 3px #000, 0 0 2px #000' : '0 2px 4px #000';
   }
 
   function showSub(text, orig) {
@@ -64,79 +66,6 @@
     hideTimer = setTimeout(hideSub, Math.max(5000, text.length * 90 + 2500));
   }
   function hideSub() { subWrap.className = 'off'; }
-
-  /* ---------- Dabing ----------
-   * Dva spôsoby prehrávania: 'webaudio' (Web Audio API) a 'element' (<audio>).
-   * Na niektorých LG jeden z nich vypína zvuk z HDMI – v nastaveniach sa dá prepnúť.
-   */
-  var queue = [];
-  var player = new Audio();
-  var playing = false;
-  var actx = null;
-  var currentSrc = null;
-
-  function duck(on) {
-    if (!cfg.duck) return;
-    try { hdmi.volume = on ? 0.4 : 1.0; } catch (e) {}
-  }
-
-  function enqueueAudio(url) {
-    if (!cfg.dub) return;
-    queue.push(url);
-    // Ak dabing zaostáva, staré repliky zahodíme – čaká najviac jedna, tá najnovšia.
-    while (queue.length > 1) queue.shift();
-    if (!playing) playNext();
-  }
-
-  function stopAudio() {
-    queue = [];
-    try { player.pause(); } catch (e) {}
-    try { if (currentSrc) currentSrc.stop(); } catch (e) {}
-    currentSrc = null;
-    playing = false;
-    duck(false);
-  }
-
-  function playNext() {
-    var url = queue.shift();
-    if (!url) { playing = false; duck(false); return; }
-    playing = true;
-    duck(true);
-    var full = 'http://' + cfg.ip + ':' + PORT + url;
-    if (cfg.audioMode === 'webaudio') playWebAudio(full); else playElement(full);
-  }
-
-  function playElement(full) {
-    player.src = full;
-    var p = player.play();
-    if (p && p.catch) p.catch(function () { playNext(); });
-  }
-
-  function playWebAudio(full) {
-    try {
-      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
-      if (actx.state === 'suspended' && actx.resume) actx.resume();
-    } catch (e) { cfg.audioMode = 'element'; playElement(full); return; }
-    var xhr = new XMLHttpRequest();
-    xhr.open('GET', full, true);
-    xhr.responseType = 'arraybuffer';
-    xhr.onload = function () {
-      if (xhr.status !== 200) { playNext(); return; }
-      actx.decodeAudioData(xhr.response, function (buf) {
-        var src = actx.createBufferSource();
-        src.buffer = buf;
-        src.connect(actx.destination);
-        src.onended = function () { if (currentSrc === src) { currentSrc = null; playNext(); } };
-        currentSrc = src;
-        src.start(0);
-      }, function () { playNext(); });
-    };
-    xhr.onerror = function () { playNext(); };
-    xhr.send();
-  }
-
-  player.addEventListener('ended', playNext);
-  player.addEventListener('error', playNext);
 
   /* ---------- Spojenie s telefónom ---------- */
   var es = null;
@@ -159,18 +88,20 @@
       var m;
       try { m = JSON.parse(ev.data); } catch (e) { return; }
       if (m.type === 'sub') {
+        // Staršia replika (napr. neskorý AI preklad) nesmie prepísať novšiu.
+        if (m.id < lastId) return;
+        lastId = m.id;
         showSub(m.text, m.orig);
       } else if (m.type === 'clear') {
         clearTimeout(hideTimer);
         hideTimer = setTimeout(hideSub, 600);
-      } else if (m.type === 'audio') {
-        enqueueAudio(m.url);
       } else if (m.type === 'config') {
         if (m.fontSize) { cfg.fontSize = m.fontSize; save('font', String(cfg.fontSize)); }
         if (typeof m.pos === 'number') { cfg.pos = m.pos; save('pos', String(cfg.pos)); }
         applyFont();
-        cfg.dub = m.dub !== false;
-        if (!cfg.dub) stopAudio();
+        if (typeof m.bg === 'number') { cfg.bg = m.bg; save('bg', String(cfg.bg)); }
+        if (typeof m.orig === 'boolean') { cfg.showOrig = m.orig; save('orig', cfg.showOrig ? '1' : '0'); }
+        applyFont();
       }
     };
   }
@@ -190,8 +121,6 @@
       btns[i].className = 'nav hdmiBtn' + (btns[i].getAttribute('data-port') === cfg.port ? ' sel' : '');
     }
     origBtn.textContent = 'Anglický originál: ' + (cfg.showOrig ? 'zap.' : 'vyp.');
-    document.getElementById('modeBtn').textContent = 'Prehrávanie hlasu: ' + (cfg.audioMode === 'webaudio' ? 'spôsob A' : 'spôsob B');
-    document.getElementById('duckBtn').textContent = 'Stíšiť hru počas dabingu: ' + (cfg.duck ? 'zap.' : 'vyp.');
   }
   function openSettings() {
     refreshSettings();
@@ -208,11 +137,6 @@
     var t = e.target;
     if (t.classList.contains('hdmiBtn')) {
       cfg.port = t.getAttribute('data-port'); save('hdmi', cfg.port); refreshSettings(); startHdmi();
-    } else if (t.id === 'modeBtn') {
-      stopAudio();
-      cfg.audioMode = cfg.audioMode === 'webaudio' ? 'element' : 'webaudio'; save('audioMode', cfg.audioMode); refreshSettings();
-    } else if (t.id === 'duckBtn') {
-      cfg.duck = !cfg.duck; save('duck', cfg.duck ? '1' : '0'); if (!cfg.duck) { try { hdmi.volume = 1.0; } catch (e) {} } refreshSettings();
     } else if (t === origBtn) {
       cfg.showOrig = !cfg.showOrig; save('orig', cfg.showOrig ? '1' : '0'); refreshSettings();
     } else if (t.id === 'saveBtn') {

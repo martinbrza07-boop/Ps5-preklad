@@ -35,30 +35,20 @@ class Prefs(ctx: Context) {
         get() = str("lang", "cs")
         set(v) = setStr("lang", v)
 
-    /** 0 = bez dabingu, 1 = dabing v telefóne, 2 = dabing v TV */
-    var dub: Int
-        get() = int("dub", 2)
-        set(v) = setInt("dub", v)
-
-    /** Rýchlosť reči v percentách (100 = normálna). */
-    var rate: Int
-        get() = int("rate", 115)
-        set(v) = setInt("rate", v)
-
-    /** Mužský hlas: 0 = prehĺbený hlas telefónu, 1 = doplnkový hlas „Jirka“. */
-    var maleVoice: Int
-        get() = int("maleVoice", 0)
-        set(v) = setInt("maleVoice", v)
-
-    /** Hlasitosť dabingu v % (100 = pôvodná, až 500 = zosilnený). */
-    var dubVolume: Int
-        get() = int("dubVolume", 100)
-        set(v) = setInt("dubVolume", v)
-
     /** Výška písma titulkov na TV v pixeloch (pri 1080p). */
     var fontSize: Int
         get() = int("fontSize", 46)
         set(v) = setInt("fontSize", v)
+
+    /** Tmavosť pozadia titulkov na TV v % (0 = bez pozadia). */
+    var subBg: Int
+        get() = int("subBg", 72)
+        set(v) = setInt("subBg", v)
+
+    /** Zobraziť pod prekladom aj anglický originál. */
+    var showOrig: Boolean
+        get() = int("showOrig", 0) == 1
+        set(v) = setInt("showOrig", if (v) 1 else 0)
 
     /** Poloha titulkov na TV: vzdialenosť od spodného okraja v % výšky. */
     var subPos: Int
@@ -100,27 +90,6 @@ class Prefs(ctx: Context) {
         set(v) = setInt("resolution", v)
 
     val paired: Boolean get() = registKey.isNotEmpty() && morning.isNotEmpty() && ps5Host.isNotEmpty()
-
-    // ---- Hlasy postáv ----
-    /** 0 = automaticky, 1 = vždy muž, 2 = vždy žena */
-    var voiceMode: Int
-        get() = int("voiceMode", 0)
-        set(v) = setInt("voiceMode", v)
-
-    /** Zapamätané postavy: meno → 'm' alebo 'f'. */
-    fun speakers(): MutableMap<String, Char> {
-        val out = linkedMapOf<String, Char>()
-        try {
-            val o = org.json.JSONObject(str("speakers", "{}"))
-            for (k in o.keys()) o.optString(k).firstOrNull()?.let { out[k] = it }
-        } catch (_: Exception) {}
-        return out
-    }
-    fun setSpeakers(m: Map<String, Char>) {
-        val o = org.json.JSONObject()
-        for ((k, v) in m) o.put(k, v.toString())
-        setStr("speakers", o.toString())
-    }
 
     /** Názov hry – pomáha AI prekladu s menami a kontextom. */
     var gameName: String

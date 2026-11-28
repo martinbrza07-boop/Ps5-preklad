@@ -1,13 +1,13 @@
 # PS5 Preklad
 
-České (alebo slovenské) titulky a dabing k hrám na PS5, zobrazené priamo na LG televízore.
+České (alebo slovenské) titulky k hrám na PS5, zobrazené priamo na LG televízore.
 
 **Ako to funguje:** aplikácia v telefóne sa k PS5 pripojí cez Remote Play **na pozadí** (knižnica Chiaki), z prijatého obrazu číta anglické titulky, preloží ich a pošle cez Wi-Fi do televízora. Hráš normálne na TV s ovládačom, telefón môže ležať bokom so zhasnutou obrazovkou.
 
 ```
-PS5 ──HDMI──► LG TV (aplikácia PS5 Preklad: obraz + titulky + dabing)
+PS5 ──HDMI──► LG TV (aplikácia PS5 Preklad: obraz + titulky)
  │                         ▲
- └─Remote Play─► telefón ──┘ Wi-Fi (titulky a hlas)
+ └─Remote Play─► telefón ──┘ Wi-Fi (titulky)
 ```
 
 ## Stiahnutie
@@ -24,8 +24,7 @@ Hotové súbory sú vždy v sekcii **Releases → Najnovšia verzia**:
    1. **Prihlásiť sa do PSN**: prihlásiš sa na stránke Sony a aplikácia si zistí ID účtu.
    2. **Nájsť**: nájde PS5 v sieti.
    3. Na PS5 otvor *Nastavenia → Systém → Remote Play → Prepojiť zariadenie*, zadaj 8-miestny kód a stlač **Spárovať**.
-4. Český hlas pre dabing: v nastaveniach telefónu, v časti *Prevod textu na reč*, zvoľ **Speech Services by Google** a stiahni češtinu (alebo slovenčinu).
-5. Xiaomi: v nastaveniach aplikácie PS5 Preklad nastav **Batéria → Bez obmedzení**, aby ju systém pri zhasnutej obrazovke nevypol.
+4. Xiaomi: v nastaveniach aplikácie PS5 Preklad nastav **Batéria → Bez obmedzení**, aby ju systém pri zhasnutej obrazovke nevypol.
 
 ## 2. LG TV (iba raz)
 
@@ -46,12 +45,7 @@ Hotové súbory sú vždy v sekcii **Releases → Najnovšia verzia**:
 V aplikácii v telefóne je **náhľad**, ktorý ukazuje výrez obrazu z PS5. Posuvníkmi ho nastav tak, aby obsahoval len titulky. Každá hra ich má trochu inde.
 
 ### Lepší AI preklad (nepovinné)
-Na [aistudio.google.com](https://aistudio.google.com) si zadarmo vytvor API kľúč pre Gemini a vlož ho do aplikácie spolu s názvom hry. Preklad potom pozná predchádzajúce repliky, mená postáv a rod. Bez kľúča prekladá offline prekladač Google priamo v telefóne.
-
-## Režimy dabingu
-- **Z televízora** (predvolený): hlas ide z reproduktorov TV alebo soundbaru.
-- **Z telefónu:** hlas ide z telefónu, napríklad do Bluetooth slúchadiel. Zvuk hry z Remote Play sa počas reči automaticky stíši. TV v tomto režime stíš.
-- **Vypnutý:** iba titulky.
+Na [aistudio.google.com](https://aistudio.google.com) si zadarmo vytvor API kľúč pre Gemini a vlož ho do aplikácie spolu s názvom hry. Preklad potom pozná predchádzajúce repliky, mená postáv a rod. Titulky sa vždy najprv ukážu okamžite z offline prekladača v telefóne a s kľúčom ich o chvíľu nahradí presnejší AI preklad.
 
 ## Čo ešte treba overiť
 - či zvuk hry zostane v TV aj počas spojenia na pozadí,
