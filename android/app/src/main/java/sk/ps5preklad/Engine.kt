@@ -42,6 +42,7 @@ object Engine {
         server = SubtitleServer()
         translator = SubTranslator(prefs)
         server.onConnectMessage = { configMessage() }
+        server.onScanRequest = { requestScan() }
         server.onClientsChanged = { n -> main.post { ui?.onClients(n) } }
         server.start()
         worker.execute { translator.prepare() }
@@ -96,6 +97,44 @@ object Engine {
                     if (currentId == id) send(id, shown(better), orig)
                 }
             }
+        }
+    }
+
+    // ---------------- Preklad celej obrazovky ----------------
+
+    /** Blok textu na obraze: poloha a veľkosť v pomere k obrazu (0..1). */
+    data class ScanItem(val text: String, val x: Float, val y: Float, val w: Float, val h: Float, val lines: Int)
+
+    fun requestScan() {
+        if (!CaptureService.running) {
+            server.broadcast(JSONObject().put("type", "overlayError").put("text", "Preklad nebeží – v telefóne stlač Spustiť."))
+            return
+        }
+        server.broadcast(JSONObject().put("type", "overlayBusy"))
+        status("Prekladám obrazovku…")
+        CaptureService.requestScan()
+    }
+
+    fun scanFailed(msg: String) {
+        server.broadcast(JSONObject().put("type", "overlayError").put("text", msg))
+    }
+
+    fun publishScan(items: List<ScanItem>) {
+        aiWorker.execute {
+            if (items.isEmpty()) {
+                scanFailed("Na obrazovke som nenašiel text na preklad.")
+                return@execute
+            }
+            val texts = items.map { it.text }
+            val translated = translator.aiBatch(texts) ?: texts.map { translator.offline(it) }
+            val arr = org.json.JSONArray()
+            items.forEachIndexed { i, item ->
+                arr.put(JSONObject().put("t", translated.getOrNull(i) ?: item.text).put("o", item.text)
+                    .put("x", item.x.toDouble()).put("y", item.y.toDouble()).put("w", item.w.toDouble()).put("h", item.h.toDouble())
+                    .put("lines", item.lines))
+            }
+            server.broadcast(JSONObject().put("type", "overlay").put("items", arr))
+            status("Obrazovka preložená (${items.size} blokov) ✔")
         }
     }
 

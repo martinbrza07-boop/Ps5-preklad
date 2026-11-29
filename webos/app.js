@@ -16,6 +16,8 @@
   var ipInput = document.getElementById('ip');
   var origBtn = document.getElementById('origBtn');
   var connInfo = document.getElementById('connInfo');
+  var overlay = document.getElementById('overlay');
+  var toast = document.getElementById('toast');
 
   function load(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
   function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -67,6 +69,59 @@
   }
   function hideSub() { subWrap.className = 'off'; }
 
+  /* ---------- Preklad celej obrazovky ---------- */
+  var toastTimer = null;
+  function showToast(text, ms) {
+    toast.textContent = text;
+    toast.className = '';
+    clearTimeout(toastTimer);
+    if (ms) toastTimer = setTimeout(function () { toast.className = 'hidden'; }, ms);
+  }
+  function hideToast() { clearTimeout(toastTimer); toast.className = 'hidden'; }
+
+  function overlayOpen() { return overlay.className !== 'hidden'; }
+  function closeOverlay() { overlay.className = 'hidden'; overlay.innerHTML = ''; }
+
+  function requestScan() {
+    if (overlayOpen()) { closeOverlay(); return; }
+    if (!cfg.ip) { openSettings(); return; }
+    showToast('Prekladám obrazovku…', 8000);
+    var x = new XMLHttpRequest();
+    x.open('GET', 'http://' + cfg.ip + ':' + PORT + '/scan', true);
+    x.onerror = function () { showToast('Telefón nedostupný', 3000); };
+    x.send();
+  }
+
+  function renderOverlay(items) {
+    overlay.innerHTML = '';
+    var W = window.innerWidth || 1920, H = window.innerHeight || 1080;
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      var d = document.createElement('div');
+      d.className = 'ov';
+      d.textContent = it.t;
+      var lines = Math.max(1, it.lines || 1);
+      var linePx = it.h * H / lines;
+      var font = Math.max(18, Math.min(54, Math.round(linePx * 0.8)));
+      d.style.fontSize = font + 'px';
+      var left = it.x * W, top = it.y * H;
+      var minW = it.w * W;
+      var maxW = Math.max(minW * 1.15, W * 0.3);
+      if (left + maxW > W - 10) maxW = Math.max(minW, W - 10 - left);
+      d.style.left = Math.round(left - 6) + 'px';
+      d.style.top = Math.round(top - 4) + 'px';
+      d.style.minWidth = Math.round(minW + 12) + 'px';
+      d.style.maxWidth = Math.round(maxW + 12) + 'px';
+      overlay.appendChild(d);
+    }
+    var b = document.createElement('div');
+    b.className = 'banner';
+    b.textContent = 'Preklad obrazovky · OK = zavrieť';
+    overlay.appendChild(b);
+    overlay.className = '';
+    hideToast();
+  }
+
   /* ---------- Spojenie s telefónom ---------- */
   var es = null;
   var connected = false;
@@ -92,6 +147,12 @@
         if (m.id < lastId) return;
         lastId = m.id;
         showSub(m.text, m.orig);
+      } else if (m.type === 'overlay') {
+        renderOverlay(m.items || []);
+      } else if (m.type === 'overlayBusy') {
+        showToast('Prekladám obrazovku…', 8000);
+      } else if (m.type === 'overlayError') {
+        showToast(m.text || 'Preklad obrazovky zlyhal', 4000);
       } else if (m.type === 'clear') {
         clearTimeout(hideTimer);
         hideTimer = setTimeout(hideSub, 600);
@@ -159,10 +220,11 @@
       else if (k === KEY.BACK) { if (cfg.ip) closeSettings(); e.preventDefault(); }
       return;
     }
-    if (k === KEY.OK || k === KEY.RED) { openSettings(); e.preventDefault(); }
+    if (k === KEY.OK) { requestScan(); e.preventDefault(); }
+    else if (k === KEY.RED) { openSettings(); e.preventDefault(); }
     else if (k === KEY.UP) { cfg.fontSize = Math.min(96, cfg.fontSize + 4); save('font', String(cfg.fontSize)); applyFont(); showSub('Veľkosť písma ' + cfg.fontSize); }
     else if (k === KEY.DOWN) { cfg.fontSize = Math.max(24, cfg.fontSize - 4); save('font', String(cfg.fontSize)); applyFont(); showSub('Veľkosť písma ' + cfg.fontSize); }
-    else if (k === KEY.BACK) { window.close(); }
+    else if (k === KEY.BACK) { if (overlayOpen()) closeOverlay(); else openSettings(); e.preventDefault(); }
   });
 
   /* ---------- Štart ---------- */

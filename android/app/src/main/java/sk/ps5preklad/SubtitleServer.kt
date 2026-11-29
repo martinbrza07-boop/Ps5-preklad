@@ -29,6 +29,8 @@ class SubtitleServer {
 
     /** Volá sa, keď sa pripojí nový televízor – vráti úvodnú správu (nastavenia). */
     var onConnectMessage: (() -> JSONObject)? = null
+    /** TV žiada preklad celej obrazovky (tlačidlo OK). */
+    var onScanRequest: (() -> Unit)? = null
     var onClientsChanged: ((Int) -> Unit)? = null
 
     val clientCount: Int get() = clients.size
@@ -62,8 +64,15 @@ class SubtitleServer {
         sendRaw("data: " + msg.toString() + "\n\n")
     }
 
+    /** Odosielanie beží vo vlastnom vlákne – zápis do siete nesmie byť na hlavnom vlákne. */
+    private val sender = java.util.concurrent.Executors.newSingleThreadExecutor()
+
     private fun sendRaw(s: String) {
         val bytes = s.toByteArray(Charsets.UTF_8)
+        sender.execute { write(bytes) }
+    }
+
+    private fun write(bytes: ByteArray) {
         for (c in clients) {
             try {
                 synchronized(c) {
@@ -100,6 +109,11 @@ class SubtitleServer {
                 respond(out, 204, "text/plain", ByteArray(0)); s.close(); return
             }
             when {
+                path == "/scan" -> {
+                    onScanRequest?.invoke()
+                    respond(out, 200, "text/plain", "ok".toByteArray())
+                    s.close()
+                }
                 path == "/events" -> {
                     val head = "HTTP/1.1 200 OK\r\n" +
                         "Content-Type: text/event-stream; charset=utf-8\r\n" +

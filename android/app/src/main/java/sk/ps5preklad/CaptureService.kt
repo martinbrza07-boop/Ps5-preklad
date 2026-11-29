@@ -33,6 +33,9 @@ class CaptureService : Service() {
         const val ACTION_STOP = "sk.ps5preklad.STOP"
         @Volatile var running = false
             private set
+        /** Požiadavka na preklad celej obrazovky (spracuje sa na vlákne snímania). */
+        @Volatile var scanRequested = false
+        fun requestScan() { scanRequested = true }
         private const val CHANNEL = "preklad"
         private const val NOTIF_ID = 1
         private const val TAG = "CaptureService"
@@ -203,6 +206,10 @@ class CaptureService : Service() {
         override fun run() {
             if (!running) return
             try { processFrame() } catch (e: Exception) { Log.e(TAG, "Chyba pri spracovaní", e) }
+            if (scanRequested) {
+                scanRequested = false
+                try { scanScreen() } catch (e: Exception) { Log.e(TAG, "Preklad obrazovky zlyhal", e) }
+            }
             watchdog()
             handler?.postDelayed(this, INTERVAL_MS)
         }
@@ -246,6 +253,38 @@ class CaptureService : Service() {
             Engine.preview(fullPreview(g), text)
         }
         handleText(text)
+    }
+
+    /**
+     * Preklad celej obrazovky: prečíta všetok text na obraze (napr. telefón alebo list v hre)
+     * a pošle do TV preklady s polohou, aby sa zobrazili priamo cez pôvodný text.
+     */
+    private fun scanScreen() {
+        val g = gl
+        if (g == null || !g.hasImage) {
+            Engine.scanFailed("Zatiaľ nemám obraz z PS5.")
+            return
+        }
+        g.update()
+        val (px, size) = g.read(0, 0, g.width, g.height)
+        val bmp = Bitmap.createBitmap(px, size[0], size[1], Bitmap.Config.ARGB_8888)
+        val result = Tasks.await(recognizer.process(InputImage.fromBitmap(bmp, 0)), 5, TimeUnit.SECONDS)
+        val items = ArrayList<Engine.ScanItem>()
+        for (block in result.textBlocks) {
+            val box = block.boundingBox ?: continue
+            val lines = block.lines.map { it.text.trim() }.filter { it.isNotEmpty() }
+            val text = lines.joinToString(" ").replace(Regex("\\s+"), " ").trim()
+            val letters = text.count { it.isLetter() }
+            if (letters < 3 || letters < text.length * 0.4) continue
+            items.add(Engine.ScanItem(
+                text,
+                box.left / g.width.toFloat(), box.top / g.height.toFloat(),
+                box.width() / g.width.toFloat(), box.height() / g.height.toFloat(),
+                lines.size.coerceAtLeast(1)
+            ))
+        }
+        Log.i(TAG, "Preklad obrazovky: ${items.size} blokov textu")
+        Engine.publishScan(items)
     }
 
     /** Zmenšený celý obraz z PS5 pre náhľad v aplikácii. */

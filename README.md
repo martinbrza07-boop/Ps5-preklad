@@ -39,7 +39,7 @@ Hotové súbory sú vždy v sekcii **Releases → Najnovšia verzia**:
 2. Na TV spusti **PS5 Preklad** (prvýkrát zadaj IP adresu telefónu a HDMI vstup).
 3. Hraj normálne s ovládačom, telefón môžeš odložiť.
 
-**Tlačidlá na ovládači TV:** OK alebo červené = nastavenia, ▲/▼ = veľkosť písma, Späť = ukončiť.
+**Tlačidlá na ovládači TV:** OK = preložiť celú obrazovku (napr. telefón alebo list v hre, znova OK = zavrieť), Späť = nastavenia, ▲/▼ = veľkosť písma. Aplikáciu ukončíš v nastaveniach.
 
 ### Nastavenie oblasti titulkov
 V aplikácii v telefóne je **náhľad**, ktorý ukazuje výrez obrazu z PS5. Posuvníkmi ho nastav tak, aby obsahoval len titulky. Každá hra ich má trochu inde.

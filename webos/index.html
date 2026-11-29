@@ -12,6 +12,10 @@
   <!-- Titulky -->
   <div id="subWrap"><div id="sub"></div></div>
 
+  <!-- Preklad celej obrazovky (bloky textu cez obraz hry) -->
+  <div id="overlay" class="hidden"></div>
+  <div id="toast" class="hidden"></div>
+
   <!-- Stav spojenia -->
   <div id="dot" title="spojenie s telefónom"></div>
 
@@ -37,7 +41,7 @@
       <button class="nav" id="exitBtn">Ukončiť aplikáciu</button>
     </div>
     <p id="connInfo" class="hint"></p>
-    <p class="hint">Počas hrania: OK alebo červené tlačidlo = nastavenia, ▲/▼ = veľkosť písma, Späť = ukončiť.</p>
+    <p class="hint">Počas hrania: OK = preložiť celú obrazovku (znova OK = zavrieť), Späť = nastavenia, ▲/▼ = veľkosť písma.</p>
   </div>
 
   <script src="app.js"></script>

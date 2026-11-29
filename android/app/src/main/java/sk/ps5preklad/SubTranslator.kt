@@ -101,6 +101,30 @@ class SubTranslator(private val prefs: Prefs) {
         return result
     }
 
+    /** Preloží viac textov naraz (celá obrazovka) – AI vidí súvislosti. Null, ak AI nie je dostupná. */
+    fun aiBatch(texts: List<String>): List<String>? {
+        if (!geminiActive || texts.isEmpty()) return null
+        val langName = if (prefs.lang == "sk") "Slovak" else "Czech"
+        val prompt = buildString {
+            append("These are text blocks read by OCR from one video game screen (for example a phone screen, letter, note or menu")
+            if (prefs.gameName.isNotEmpty()) append(" in the game \"${prefs.gameName}\"")
+            append("). Translate each block into natural $langName. They belong together – use the context. ")
+            append("Fix obvious OCR errors. Keep names, numbers, times and usernames unchanged. ")
+            append("Answer ONLY with JSON: {\"t\": [\"<translation 1>\", \"<translation 2>\", ...]} with exactly ${texts.size} items in the same order.\n\n")
+            texts.forEachIndexed { i, t -> append("${i + 1}. $t\n") }
+        }
+        return try {
+            val raw = geminiRaw(prompt, 2000)
+            val arr = JSONObject(raw).getJSONArray("t")
+            val out = (0 until arr.length()).map { arr.optString(it).trim() }
+            if (out.size == texts.size) out else null
+        } catch (e: Exception) {
+            Log.w(TAG, "Gemini (obrazovka) zlyhal: ${e.message}")
+            if ((e.message ?: "").contains("429")) geminiPausedUntil = System.currentTimeMillis() + 60_000
+            null
+        }
+    }
+
     private fun gemini(text: String, speaker: String?): String {
         val langName = if (prefs.lang == "sk") "Slovak" else "Czech"
         val game = prefs.gameName
@@ -119,17 +143,27 @@ class SubTranslator(private val prefs: Prefs) {
             if (speaker != null) append(" (spoken by $speaker)")
             append(":\n$text")
         }
+        val raw = geminiRaw(prompt, 400)
+        return try {
+            JSONObject(raw).optString("t")
+        } catch (_: Exception) {
+            raw
+        }.trim().trim('"', '„', '“').trim()
+    }
+
+    /** Pošle požiadavku do Gemini a vráti text odpovede (bez prípadného ```json obalu). */
+    private fun geminiRaw(prompt: String, maxTokens: Int): String {
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
             .put("generationConfig", JSONObject()
                 .put("temperature", 0.2)
-                .put("maxOutputTokens", 400)
+                .put("maxOutputTokens", maxTokens)
                 .put("responseMimeType", "application/json"))
         val model = prefs.geminiModel.ifEmpty { Prefs.DEFAULT_MODEL }
         val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
         val con = url.openConnection() as HttpURLConnection
         con.connectTimeout = 3000
-        con.readTimeout = 6000
+        con.readTimeout = if (maxTokens > 500) 15000 else 6000
         con.requestMethod = "POST"
         con.doOutput = true
         con.setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -147,12 +181,7 @@ class SubTranslator(private val prefs: Prefs) {
             val p = parts.getJSONObject(i)
             if (!p.optBoolean("thought", false)) sb.append(p.optString("text"))
         }
-        val raw = sb.toString().trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-        return try {
-            JSONObject(raw).optString("t")
-        } catch (_: Exception) {
-            raw
-        }.trim().trim('"', '„', '“').trim()
+        return sb.toString().trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
     }
 
     @Synchronized

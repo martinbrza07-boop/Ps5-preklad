@@ -137,6 +137,9 @@ class MainActivity : Activity(), Engine.Ui {
         two.addView(k.secondaryButton("🧾  Záznam") { showLog() }, k.weight(top = 10, start = 5))
         c.addView(two)
 
+        c.addView(k.secondaryButton("🔍  Preložiť celú obrazovku (telefón, list…)") { Engine.requestScan() }, k.lp(top = 10))
+        k.note(c, "Na TV to isté spravíš tlačidlom OK na ovládači. Ďalším OK preklad zmizne.")
+
         tvAddress = k.text("", 13f, SUB)
         c.addView(tvAddress, k.lp(top = 12))
     }
