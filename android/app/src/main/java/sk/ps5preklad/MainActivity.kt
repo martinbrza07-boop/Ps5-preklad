@@ -454,25 +454,44 @@ class MainActivity : Activity(), Engine.Ui {
         }
         cv.drawRect(w * p.left / 100f, h * p.top / 100f, w * p.right / 100f, h * p.bottom / 100f,
             android.graphics.Paint().apply { color = RED; style = android.graphics.Paint.Style.STROKE; strokeWidth = 3f * s })
+        // Ukážka prekladu na TV (TV má 1080 px na výšku): dlhší titulok zalomený podľa šírky
         val scale = h / 1080f
         val fontPx = p.fontSize * scale
-        val sample = "Ukážka českého titulku na TV"
         val tp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE; textSize = fontPx
             typeface = android.graphics.Typeface.DEFAULT_BOLD; textAlign = android.graphics.Paint.Align.CENTER
         }
-        val tw = minOf(tp.measureText(sample), w * p.subWidth / 100f - 52f * scale)
         val padX = 26f * scale; val padY = 10f * scale
-        val boxH = fontPx * 1.25f + padY * 2
+        val areaW = w * p.subWidth / 100f
+        val maxText = areaW - 2 * padX
+        val sample = "Toto je ukážka dlhšieho českého titulku, aby si videl, ako široko sa zobrazí na televízore."
+        val lines = mutableListOf<String>()
+        var cur = ""
+        for (word in sample.split(" ")) {
+            val t = if (cur.isEmpty()) word else "$cur $word"
+            if (tp.measureText(t) <= maxText || cur.isEmpty()) cur = t else { lines.add(cur); cur = word }
+        }
+        if (cur.isNotEmpty()) lines.add(cur)
+        val lineH = fontPx * 1.25f
+        val tw = lines.maxOf { tp.measureText(it) }
+        val boxH = lineH * lines.size + padY * 2
         val bottom = h - h * p.subPos / 100f
         val top = bottom - boxH
         val l = w / 2f - tw / 2 - padX; val r = w / 2f + tw / 2 + padX
         val rr = 10f * scale
+        // prerušovaný rámček = najväčšia povolená šírka titulkov
+        cv.drawRect(w / 2f - areaW / 2, top - 6f * s, w / 2f + areaW / 2, bottom + 6f * s,
+            android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = GREEN; alpha = 170; style = android.graphics.Paint.Style.STROKE; strokeWidth = 1.5f * s
+                pathEffect = android.graphics.DashPathEffect(floatArrayOf(8f * s, 6f * s), 0f)
+            })
         cv.drawRoundRect(l, top, r, bottom, rr, rr, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = ((p.subBg * 255 / 100) shl 24) })
         cv.drawRoundRect(l, top, r, bottom, rr, rr, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = GREEN; style = android.graphics.Paint.Style.STROKE; strokeWidth = 2.5f * s
         })
-        cv.drawText(sample, w / 2f, bottom - padY - fontPx * 0.25f, tp)
+        lines.forEachIndexed { i, line ->
+            cv.drawText(line, w / 2f, top + padY + lineH * (i + 1) - fontPx * 0.3f, tp)
+        }
         previewSubs.setImageBitmap(bmp)
         previewHome.setImageBitmap(src ?: bmp)
     }
