@@ -79,9 +79,10 @@ object Engine {
      * Nová anglická replika. Hneď sa pošle offline preklad (rýchly), a ak je zapnutý
      * Gemini, o chvíľu ho nahradí presnejší AI preklad tej istej repliky.
      */
-    fun publish(orig: String) {
+    fun publish(orig: String, replace: Boolean = false) {
         worker.execute {
-            val id = counter.incrementAndGet()
+            // replace = titulok sa len dopísal → tá istá replika (rovnaké id), TV ju prepíše na mieste
+            val id = if (replace && currentId != 0L) currentId else counter.incrementAndGet()
             currentId = id
             val m = speakerRe.find(orig)
             val rawName = m?.groupValues?.get(1)?.trim()

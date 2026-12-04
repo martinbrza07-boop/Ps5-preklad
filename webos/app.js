@@ -6,7 +6,7 @@
   'use strict';
 
   var PORT = 8765;
-  var TV_VERSION = '1.5.0';
+  var TV_VERSION = '1.5.2';
   var KEY = { OK: 13, BACK: 461, UP: 38, DOWN: 40, LEFT: 37, RIGHT: 39, RED: 403 };
 
   var hdmi = document.getElementById('hdmi');
@@ -108,9 +108,19 @@
   function showSub(text, orig, id) {
     var now = Date.now();
     var lastIt = items.length ? items[items.length - 1] : null;
+    // Ten istý text už na obrazovke je → len predĺžime jeho čas (žiadne zdvojenie).
+    for (var k = 0; k < items.length; k++) {
+      if (items[k].text === text) {
+        items[k].minEnd = Math.max(items[k].minEnd, now + readMs(text) * 0.5);
+        items[k].cleared = false;
+        if (id) items[k].id = id;
+        return;
+      }
+    }
     if (id && lastIt && lastIt.id === id) {
       // tá istá replika (napr. presnejší AI preklad) – len vymeníme text a predĺžime čas
       fill(lastIt.el, text, orig);
+      lastIt.text = text;
       lastIt.minEnd = Math.max(lastIt.minEnd, now + readMs(text) * 0.6);
       return;
     }
@@ -118,7 +128,7 @@
     el.className = 'item';
     styleItem(el);
     fill(el, text, orig);
-    var it = { id: id, el: el, minEnd: now + readMs(text), cleared: false };
+    var it = { id: id, text: text, el: el, minEnd: now + readMs(text), cleared: false };
     // bez skladania: predchádzajúcu nahradí hneď
     if (!cfg.stack) { while (items.length) removeItem(items[0]); }
     items.push(it);

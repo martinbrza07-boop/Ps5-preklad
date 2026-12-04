@@ -333,6 +333,9 @@ class CaptureService : Service() {
     }
 
     /** Replika sa pošle, až keď je rovnaká v dvoch po sebe idúcich snímkach (odfiltruje prechody). */
+    /** Nedávno odoslané repliky (text, čas) – aby sa tá istá veta neposlala dvakrát. */
+    private val recent = ArrayDeque<Pair<String, Long>>()
+
     private fun handleText(text: String) {
         if (text.length < 3) {
             candidate = null; candCount = 0
@@ -350,16 +353,37 @@ class CaptureService : Service() {
             if (text.length > c.length) candidate = text
         } else {
             candidate = text; candCount = 1
-            candidateSince = System.currentTimeMillis()
         }
-        if (candCount == 2) {
-            val best = candidate ?: text
-            val le = lastEmitted
-            if (le == null || similarity(le, best) < 0.8) {
-                lastEmitted = best
-                Engine.publish(best)
-            }
+        if (candCount != 2) return
+        val best = candidate ?: text
+        val now = System.currentTimeMillis()
+        while (recent.isNotEmpty() && now - recent.first().second > 10_000) recent.removeFirst()
+
+        val le = lastEmitted
+        // Titulok sa dopisuje (pribúdajú písmená/slová) → len aktualizujeme tú istú repliku.
+        if (le != null && isContinuation(le, best)) {
+            lastEmitted = best
+            recent.addLast(best to now)
+            Engine.publish(best, replace = true)
+            return
         }
+        // Tá istá veta, ktorá na chvíľu zmizla alebo sa mierne zmenila → neposielať znova.
+        if (le != null && similarity(le, best) >= 0.8) return
+        if (recent.any { similarity(it.first, best) >= 0.8 || isContinuation(best, it.first) }) {
+            lastEmitted = best
+            return
+        }
+        lastEmitted = best
+        recent.addLast(best to now)
+        while (recent.size > 6) recent.removeFirst()
+        Engine.publish(best)
+    }
+
+    /** true, ak [now] je pokračovaním [before] (začína ním a je dlhší). */
+    private fun isContinuation(before: String, now: String): Boolean {
+        val a = norm(before); val b = norm(now)
+        if (a.length < 6 || b.length <= a.length + 2) return false
+        return b.startsWith(a) || similarity(a, b.take(a.length)) > 0.9
     }
 
     private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
