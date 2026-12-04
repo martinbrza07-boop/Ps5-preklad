@@ -16,7 +16,7 @@ import kotlin.concurrent.thread
  * Malý HTTP server v telefóne. Televízor sa naň pripojí a dostáva titulky
  * cez Server-Sent Events (/events).
  */
-class SubtitleServer {
+class SubtitleServer(private val assets: android.content.res.AssetManager) {
     companion object {
         const val PORT = 8765
         private const val TAG = "SubtitleServer"
@@ -109,6 +109,26 @@ class SubtitleServer {
                 respond(out, 204, "text/plain", ByteArray(0)); s.close(); return
             }
             when {
+                path.startsWith("/tv/") -> {
+                    // Najnovšia verzia TV aplikácie, pribalená v telefóne.
+                    val name = path.removePrefix("/tv/").ifEmpty { "index.html" }
+                    val bytes = if (name.contains("..") || name.contains("/")) null
+                        else try { assets.open(name).use { it.readBytes() } } catch (_: Exception) { null }
+                    if (bytes == null) {
+                        respond(out, 404, "text/plain", "nenajdene".toByteArray())
+                    } else {
+                        val type = when (name.substringAfterLast('.')) {
+                            "html" -> "text/html; charset=utf-8"
+                            "js" -> "application/javascript; charset=utf-8"
+                            "css" -> "text/css; charset=utf-8"
+                            "json" -> "application/json; charset=utf-8"
+                            "png" -> "image/png"
+                            else -> "application/octet-stream"
+                        }
+                        respond(out, 200, type, bytes)
+                    }
+                    s.close()
+                }
                 path == "/scan" -> {
                     onScanRequest?.invoke()
                     respond(out, 200, "text/plain", "ok".toByteArray())

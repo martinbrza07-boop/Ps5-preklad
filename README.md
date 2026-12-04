@@ -47,6 +47,11 @@ V aplikácii v telefóne je **náhľad**, ktorý ukazuje výrez obrazu z PS5. Po
 ### Lepší AI preklad (nepovinné)
 Na [aistudio.google.com](https://aistudio.google.com) si zadarmo vytvor API kľúč pre Gemini a vlož ho do aplikácie spolu s názvom hry. Preklad potom pozná predchádzajúce repliky, mená postáv a rod. Titulky sa vždy najprv ukážu okamžite z offline prekladača v telefóne a s kľúčom ich o chvíľu nahradí presnejší AI preklad.
 
+## Aktualizácie
+
+- **Telefón** sa aktualizuje sám: keď vyjde nová verzia, aplikácia ju ponúkne na obrazovke Domov (jedno ťuknutie + potvrdenie inštalácie).
+- **TV** si pri spustení načíta najnovšiu verziu priamo z telefónu, takže ju cez počítač netreba znova nahrávať.
+
 ## Čo ešte treba overiť
 - či zvuk hry zostane v TV aj počas spojenia na pozadí,
 - či LG pri zobrazení obrazu z HDMI v aplikácii nepridáva oneskorenie.

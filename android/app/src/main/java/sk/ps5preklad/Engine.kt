@@ -39,7 +39,7 @@ object Engine {
         if (::prefs.isInitialized) return
         val app = ctx.applicationContext
         prefs = Prefs(app)
-        server = SubtitleServer()
+        server = SubtitleServer(app.assets)
         translator = SubTranslator(prefs)
         server.onConnectMessage = { configMessage() }
         server.onScanRequest = { requestScan() }

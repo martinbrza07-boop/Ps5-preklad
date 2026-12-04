@@ -61,8 +61,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk out/ps5-preklad-telefon.apk
+          VC=$(grep -oP 'versionCode = \K[0-9]+' android/app/build.gradle.kts)
+          VN=$(grep -oP 'versionName = "\K[^"]+' android/app/build.gradle.kts)
+          jq -n --argjson vc "$VC" --arg vn "$VN" --arg notes "$(git log -1 --pretty=%s)" \
+            '{versionCode: $vc, versionName: $vn, notes: $notes}' > out/version.json
+          cat out/version.json
           for f in out/*.ipk; do [ "$f" = out/ps5-preklad-tv.ipk ] || mv "$f" out/ps5-preklad-tv.ipk; done
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest out/*.apk out/*.ipk \
+          gh release create latest out/*.apk out/*.ipk out/version.json \
             --title "Najnovšia verzia" \
             --notes "Automaticky zostavené z commitu ${GITHUB_SHA::7}. Stiahni APK do telefónu a IPK do LG TV."

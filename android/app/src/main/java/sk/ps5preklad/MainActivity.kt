@@ -47,6 +47,8 @@ class MainActivity : Activity(), Engine.Ui {
     private lateinit var startBtn: TextView
     private lateinit var tvAddress: TextView
     private lateinit var pairBanner: LinearLayout
+    private lateinit var updateBanner: LinearLayout
+    private lateinit var updateText: TextView
     private lateinit var previewHome: ImageView
     private lateinit var ocrText: TextView
     private lateinit var lastSub: TextView
@@ -98,6 +100,25 @@ class MainActivity : Activity(), Engine.Ui {
             }
         )
         redrawPreview()
+        checkUpdate(false)
+    }
+
+    private fun checkUpdate(force: Boolean) {
+        Thread {
+            val info = Updater.check(this, force)
+            runOnUiThread {
+                if (info != null) {
+                    updateText.text = "✨ Nová verzia ${info.versionName} je dostupná"
+                    updateBanner.visibility = View.VISIBLE
+                } else {
+                    updateBanner.visibility = View.GONE
+                }
+                if (force) Toast.makeText(this,
+                    if (info != null) "Dostupná je verzia ${info.versionName} – nájdeš ju na Domov." else "Máš najnovšiu verziu.",
+                    Toast.LENGTH_LONG).show()
+                if (force && info != null) selectTab(0)
+            }
+        }.start()
     }
 
     override fun onDestroy() {
@@ -179,6 +200,20 @@ class MainActivity : Activity(), Engine.Ui {
         titles.addView(k.text("České titulky k hrám", 13.5f, SUB))
         head.addView(titles)
         col.addView(head, k.lp(bottom = 18))
+
+        // Dostupná aktualizácia
+        updateBanner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = k.gradient(ACCENT, Kit.PURPLE, 18)
+            setPadding(k.dp(16), k.dp(14), k.dp(16), k.dp(14))
+            visibility = View.GONE
+        }
+        updateText = k.text("", 15f, android.graphics.Color.WHITE, true)
+        updateBanner.addView(updateText)
+        updateBanner.addView(k.secondaryButton("⬆  Aktualizovať teraz") {
+            Updater.install(this) { msg -> updateText.text = msg }
+        }, k.lp(top = 10))
+        col.addView(updateBanner, k.lp(bottom = 14))
 
         // Upozornenie, ak ešte nie je spárované
         pairBanner = LinearLayout(this).apply {
@@ -372,6 +407,7 @@ class MainActivity : Activity(), Engine.Ui {
         val h = k.card(col)
         k.cardTitle(h, "🛟", "Pomoc")
         h.addView(k.primaryButton("📖  Návod na inštaláciu a nastavenie") { openGuide() }, k.lp(top = 6))
+        h.addView(k.secondaryButton("⬆  Skontrolovať aktualizácie") { checkUpdate(true) }, k.lp(top = 10))
         h.addView(k.secondaryButton("🧾  Záznam udalostí (pre opravu chýb)") { showLog() }, k.lp(top = 10))
         k.note(h, "Tipy: PS5 pripoj k routeru káblom. Na Xiaomi/Samsung nastav pre PS5 Preklad batériu „Bez obmedzení“, inak sa pri zhasnutom displeji vypne.")
         h.addView(k.text("Verzia ${packageManager.getPackageInfo(packageName, 0).versionName}", 12.5f, SUB), k.lp(top = 8))

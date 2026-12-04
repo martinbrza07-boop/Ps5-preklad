@@ -150,10 +150,12 @@ class GuideActivity : Activity() {
         ),
         Section(
             "🔄", "Aktualizácie",
-            "Nové verzie sú na stránke Releases.",
+            "Telefón sa aktualizuje sám, TV podľa telefónu.",
             notes = listOf(
-                "Telefón: stiahni nový ps5-preklad-telefon.apk a nainštaluj cez starú verziu.",
-                "TV: stiahni nový ps5-preklad-tv.ipk a nainštaluj cez webOS Dev Manager (Apps → Install).",
+                "Telefón: keď vyjde nová verzia, na Domov sa ukáže „Nová verzia je dostupná“. Ťukni na Aktualizovať teraz a potvrď Inštalovať. Pri prvej aktualizácii Android požiada o povolenie inštalácie z PS5 Preklad – povoľ ho.",
+                "Ručne: Nastavenia → Pomoc → Skontrolovať aktualizácie.",
+                "TV: aplikácia v TV si pri spustení načíta najnovšiu verziu priamo z telefónu. Cez počítač ju už nahrávať netreba (okrem prípadu, keď vypršal vývojársky režim).",
+                "V nastaveniach TV aplikácie (Späť) vidíš verziu a či je „z telefónu“.",
                 "Nastavenia aj spárovanie ostanú zachované."
             ),
             links = listOf("Otvoriť Releases" to releases)

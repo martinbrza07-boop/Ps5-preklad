@@ -11,8 +11,8 @@ android {
         applicationId = "sk.ps5preklad"
         minSdk = 29
         targetSdk = 34
-        versionCode = 17
-        versionName = "1.3.0"
+        versionCode = 18
+        versionName = "1.4.0"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -46,6 +46,9 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+
+    // Aplikácia pre TV sa pribalí do telefónu – TV si z neho načíta vždy najnovšiu verziu.
+    sourceSets["main"].assets.srcDir("../../webos")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

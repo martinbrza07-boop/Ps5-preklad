@@ -6,6 +6,7 @@
   'use strict';
 
   var PORT = 8765;
+  var TV_VERSION = '1.4.0';
   var KEY = { OK: 13, BACK: 461, UP: 38, DOWN: 40, LEFT: 37, RIGHT: 39, RED: 403 };
 
   var hdmi = document.getElementById('hdmi');
@@ -182,6 +183,8 @@
       btns[i].className = 'nav hdmiBtn' + (btns[i].getAttribute('data-port') === cfg.port ? ' sel' : '');
     }
     origBtn.textContent = 'Anglický originál: ' + (cfg.showOrig ? 'zap.' : 'vyp.');
+    var vi = document.getElementById('verInfo');
+    if (vi) vi.textContent = 'Verzia ' + TV_VERSION + ' (' + (window.PS5P_SOURCE || 'vstavaná') + ')';
   }
   function openSettings() {
     refreshSettings();
@@ -201,8 +204,12 @@
     } else if (t === origBtn) {
       cfg.showOrig = !cfg.showOrig; save('orig', cfg.showOrig ? '1' : '0'); refreshSettings();
     } else if (t.id === 'saveBtn') {
-      cfg.ip = ipInput.value.replace(/\s+/g, '');
+      var newIp = ipInput.value.replace(/\s+/g, '');
+      var changed = newIp !== cfg.ip;
+      cfg.ip = newIp;
       save('ip', cfg.ip);
+      // Nová adresa telefónu → reštart, aby sa načítala najnovšia verzia z telefónu.
+      if (changed && newIp) { location.reload(); return; }
       connect();
       closeSettings();
     } else if (t.id === 'exitBtn') {
