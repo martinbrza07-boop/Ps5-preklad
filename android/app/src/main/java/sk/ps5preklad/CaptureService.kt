@@ -116,7 +116,7 @@ class CaptureService : Service() {
         val n = Notification.Builder(this, CHANNEL)
             .setContentTitle("PS5 Preklad beží")
             .setContentText("Číta titulky z PS5 a posiela preklad do TV")
-            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setSmallIcon(R.drawable.ic_stat)
             .setContentIntent(openPi)
             .addAction(Notification.Action.Builder(null, "Zastaviť", stopPi).build())
             .setOngoing(true)

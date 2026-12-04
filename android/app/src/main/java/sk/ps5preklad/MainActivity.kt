@@ -190,11 +190,16 @@ class MainActivity : Activity(), Engine.Ui {
     private fun buildHome(col: LinearLayout) {
         // Hlavička s logom
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val logo = k.text("PS", 18f, android.graphics.Color.WHITE, true).apply {
-            gravity = Gravity.CENTER
-            background = k.gradient(ACCENT, Kit.PURPLE, 14)
+        val logo = ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, k.dpf(14f))
+                }
+            }
         }
-        head.addView(logo, LinearLayout.LayoutParams(k.dp(46), k.dp(46)).apply { marginEnd = k.dp(12) })
+        head.addView(logo, LinearLayout.LayoutParams(k.dp(52), k.dp(52)).apply { marginEnd = k.dp(12) })
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titles.addView(k.text("PS5 Preklad", 24f, TEXT, true))
         titles.addView(k.text("České titulky k hrám", 13.5f, SUB))
