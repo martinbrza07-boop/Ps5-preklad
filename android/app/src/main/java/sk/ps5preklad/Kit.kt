@@ -19,14 +19,15 @@ import android.widget.TextView
 /** Malá sada moderných ovládacích prvkov (tmavý vzhľad, zaoblené karty). */
 class Kit(private val ctx: Context) {
     companion object {
-        const val BG = 0xFF0B0F17.toInt()
-        const val CARD = 0xFF141A24.toInt()
-        const val CARD2 = 0xFF1D2533.toInt()
-        const val LINE = 0xFF263042.toInt()
-        const val TEXT = 0xFFEEF2F8.toInt()
-        const val SUB = 0xFF8D99AE.toInt()
-        const val ACCENT = 0xFF3D7BFF.toInt()
-        const val ACCENT2 = 0xFF00C2FF.toInt()
+        const val BG = 0xFF080C14.toInt()
+        const val CARD = 0xFF111827.toInt()
+        const val CARD2 = 0xFF1A2335.toInt()
+        const val LINE = 0xFF222D42.toInt()
+        const val TEXT = 0xFFF1F5FB.toInt()
+        const val SUB = 0xFF8A97AE.toInt()
+        const val ACCENT = 0xFF4F7CFF.toInt()
+        const val ACCENT2 = 0xFF22D3EE.toInt()
+        const val PURPLE = 0xFF8B5CF6.toInt()
         const val GREEN = 0xFF22C55E.toInt()
         const val RED = 0xFFF0475B.toInt()
         const val AMBER = 0xFFF5A524.toInt()
@@ -163,6 +164,54 @@ class Kit(private val ctx: Context) {
         textSize = 15f; setTextColor(TEXT); setHintTextColor(0xFF5B677C.toInt())
         background = rounded(CARD2, 14, LINE)
         setPadding(dp(14), dp(13), dp(14), dp(13))
+    }
+
+    /** Malá dlaždica stavu (ikona, názov, stav). Vráti dlaždicu a TextView so stavom. */
+    fun statTile(icon: String, label: String): Pair<LinearLayout, TextView> {
+        val tile = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            background = rounded(CARD2, 18, LINE)
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+        }
+        tile.addView(text(icon, 22f).apply { gravity = Gravity.CENTER })
+        tile.addView(text(label, 12.5f, SUB, true).apply { gravity = Gravity.CENTER }, lp(top = 4))
+        val state = text("–", 13f, SUB, true).apply { gravity = Gravity.CENTER }
+        tile.addView(state, lp(top = 2))
+        return tile to state
+    }
+
+    /** Spodná lišta so záložkami. */
+    fun navBar(items: List<Pair<String, String>>, onSelect: (Int) -> Unit): Pair<LinearLayout, (Int) -> Unit> {
+        val bar = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = GradientDrawable().apply { setColor(CARD); setStroke(dp(1), LINE) }
+            setPadding(dp(10), dp(8), dp(10), dp(10))
+        }
+        val views = mutableListOf<Pair<LinearLayout, List<TextView>>>()
+        fun select(i: Int) {
+            views.forEachIndexed { k, (box, tvs) ->
+                val on = k == i
+                box.background = if (on) rounded((ACCENT and 0x00FFFFFF) or 0x2A000000, 16) else null
+                tvs[0].alpha = if (on) 1f else 0.55f
+                tvs[1].setTextColor(if (on) TEXT else SUB)
+            }
+        }
+        items.forEachIndexed { i, (icon, label) ->
+            val box = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                setPadding(dp(4), dp(7), dp(4), dp(7))
+                isClickable = true
+                setOnClickListener { select(i); onSelect(i) }
+            }
+            val ic = text(icon, 20f).apply { gravity = Gravity.CENTER }
+            val lb = text(label, 12f, SUB, true).apply { gravity = Gravity.CENTER }
+            box.addView(ic); box.addView(lb)
+            views.add(box to listOf(ic, lb))
+            bar.addView(box, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(4); marginEnd = dp(4)
+            })
+        }
+        return bar to ::select
     }
 
     fun dot(color: Int): View = View(ctx).apply {
