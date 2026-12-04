@@ -94,7 +94,10 @@ object Engine {
             if (cached != null) { send(id, shown(cached), orig); return@execute }
 
             if (!translator.geminiActive) {
-                send(id, shown(translator.offline(line)), orig)
+                val off = translator.offline(line)
+                // Prekladač text nepoznal (vrátil ho nezmenený) → pravdepodobne nejde o vetu, nezobrazíme.
+                if (line.length > 8 && off.equals(line, ignoreCase = true)) return@execute
+                send(id, shown(off), orig)
                 return@execute
             }
             if (prefs.aiMode == 1) {

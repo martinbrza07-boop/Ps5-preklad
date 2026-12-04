@@ -301,6 +301,10 @@ class MainActivity : Activity(), Engine.Ui {
         k.slider(area, "Dolný okraj", 5, 100, prefs.bottom, " %") { prefs.bottom = it; redrawPreview() }
         k.slider(area, "Ľavý okraj", 0, 90, prefs.left, " %") { prefs.left = it; redrawPreview() }
         k.slider(area, "Pravý okraj", 10, 100, prefs.right, " %") { prefs.right = it; redrawPreview() }
+        k.label(area, "Ignorovať iný text v hre (nálepky, značky…)")
+        k.segmented(area, listOf("Len text v strede", "Celý rámček"), if (prefs.centerOnly) 0 else 1) { i -> prefs.centerOnly = i == 0 }
+        k.segmented(area, listOf("Len svetlé písmo", "Akékoľvek písmo"), if (prefs.brightOnly) 0 else 1) { i -> prefs.brightOnly = i == 0 }
+        k.note(area, "Titulky bývajú v strede a bielym písmom. Ak má hra titulky inde alebo farebné, prepni na „Celý rámček“ alebo „Akékoľvek písmo“.")
 
         val look = k.card(col)
         k.cardTitle(look, "📺", "Vzhľad na TV")

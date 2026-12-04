@@ -40,6 +40,16 @@ class Prefs(ctx: Context) {
         get() = int("fontSize", 46)
         set(v) = setInt("fontSize", v)
 
+    /** Čítať len text v strede obrazovky (titulky bývajú vycentrované). */
+    var centerOnly: Boolean
+        get() = int("centerOnly", 1) == 1
+        set(v) = setInt("centerOnly", if (v) 1 else 0)
+
+    /** Čítať len text so svetlým písmom (biele/žlté titulky). */
+    var brightOnly: Boolean
+        get() = int("brightOnly", 1) == 1
+        set(v) = setInt("brightOnly", if (v) 1 else 0)
+
     /** Tmavosť pozadia titulkov na TV v % (0 = bez pozadia). */
     var subBg: Int
         get() = int("subBg", 72)

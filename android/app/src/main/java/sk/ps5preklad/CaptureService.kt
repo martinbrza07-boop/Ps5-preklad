@@ -246,7 +246,7 @@ class CaptureService : Service() {
         val prev = lastSig
         val same = prev != null && sigDiff(prev, sig) < 3
         lastSig = sig
-        val text = if (same) lastOcr else ocr(crop).also { lastOcr = it }
+        val text = if (same) lastOcr else ocr(crop, x0, iw).also { lastOcr = it }
 
         if (wantPreview) {
             lastPreviewAt = now
@@ -315,21 +315,76 @@ class CaptureService : Service() {
         return (s / a.size).toInt()
     }
 
-    private fun ocr(b: Bitmap): String {
+    /**
+     * Prečíta text z výrezu a nechá len riadky, ktoré vyzerajú ako titulky:
+     * sú v strede obrazovky, majú svetlé písmo a skladajú sa zo zmysluplných slov.
+     * Tak sa ignorujú nálepky, značky, mapa a iný text v hre.
+     * [cropLeft] a [frameW] = poloha výrezu v celom obraze (na kontrolu stredu).
+     */
+    private fun ocr(b: Bitmap, cropLeft: Int, frameW: Int): String {
         val result = Tasks.await(recognizer.process(InputImage.fromBitmap(b, 0)), 3, TimeUnit.SECONDS)
+        val p = Engine.prefs
         val lines = result.textBlocks
             .sortedBy { it.boundingBox?.top ?: 0 }
             .flatMap { block -> block.lines.sortedBy { it.boundingBox?.top ?: 0 } }
-            .map { it.text.trim() }
             .filter { line ->
-                val letters = line.count { it.isLetter() }
-                letters >= 2 && letters >= line.length * 0.5
+                val t = line.text.trim()
+                val letters = t.count { it.isLetter() }
+                if (letters < 2 || letters < t.length * 0.5) return@filter false
+                val box = line.boundingBox ?: return@filter false
+                // 1) v strede obrazovky (titulky bývajú vycentrované)
+                if (p.centerOnly) {
+                    val cx = cropLeft + box.exactCenterX()
+                    val off = kotlin.math.abs(cx - frameW / 2f) / frameW
+                    if (off > 0.14f) return@filter false
+                }
+                // 2) zmysluplné slová
+                if (!looksLikeWords(t)) return@filter false
+                // 3) svetlé písmo
+                if (p.brightOnly && brightRatio(b, box) < 0.05f) return@filter false
+                true
             }
+            .map { it.text.trim() }
         return lines.joinToString(" ")
             .replace(Regex("\\s+"), " ")
             .replace(" | ", " I ")
             .replace(Regex("^\\| "), "I ")
             .trim()
+    }
+
+    /** Podiel svetlých (biele/žltkasté) pixelov v oblasti riadku. */
+    private fun brightRatio(b: Bitmap, box: android.graphics.Rect): Float {
+        val l = box.left.coerceIn(0, b.width - 1); val r = box.right.coerceIn(l + 1, b.width)
+        val t = box.top.coerceIn(0, b.height - 1); val bt = box.bottom.coerceIn(t + 1, b.height)
+        val stepX = maxOf(1, (r - l) / 80); val stepY = maxOf(1, (bt - t) / 16)
+        var bright = 0; var total = 0
+        var y = t
+        while (y < bt) {
+            var x = l
+            while (x < r) {
+                val c = b.getPixel(x, y)
+                val rr = (c shr 16) and 0xff; val gg = (c shr 8) and 0xff; val bb = c and 0xff
+                if (minOf(rr, gg) > 185 && (bb > 150 || (rr > 200 && gg > 180))) bright++
+                total++
+                x += stepX
+            }
+            y += stepY
+        }
+        return if (total == 0) 0f else bright.toFloat() / total
+    }
+
+    /** Vyzerá riadok ako bežná veta (nie ako „KL UCRL“ z nálepky)? */
+    private fun looksLikeWords(t: String): Boolean {
+        val words = t.split(Regex("[^\\p{L}']+")).filter { it.length >= 2 }
+        if (words.isEmpty()) return false
+        val vowels = "aeiouyAEIOUY"
+        val withVowel = words.count { w -> w.any { it in vowels } }
+        // skratky veľkými písmenami bez samohlások (KL, UCRL) a slová bez samohlások
+        val caps = words.count { w -> w.length >= 2 && w.all { it.isUpperCase() } }
+        if (withVowel < words.size * 0.75) return false
+        // veľa slov veľkými písmenami = nápis/nálepka; pri titulku s menom je to max. 1–2 slová
+        if (words.size >= 3 && caps > words.size / 2) return false
+        return true
     }
 
     /** Replika sa pošle, až keď je rovnaká v dvoch po sebe idúcich snímkach (odfiltruje prechody). */
