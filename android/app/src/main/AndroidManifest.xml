@@ -28,6 +28,11 @@
         </activity>
 
         <activity
+            android:name=".GuideActivity"
+            android:exported="false"
+            android:label="Návod" />
+
+        <activity
             android:name=".PsnLoginActivity"
             android:exported="false"
             android:label="Prihlásenie PSN" />

@@ -240,6 +240,7 @@ class MainActivity : Activity(), Engine.Ui {
         }
         tv.addView(tvAddress, k.lp(top = 2))
         k.note(tv, "Zadaj ju v TV aplikácii PS5 Preklad (tlačidlo Späť → nastavenia). Na ovládači TV: OK = preložiť celú obrazovku.")
+        tv.addView(k.secondaryButton("📖  Návod") { openGuide() }, k.lp(top = 8))
     }
 
     // ================= Titulky =================
@@ -329,6 +330,7 @@ class MainActivity : Activity(), Engine.Ui {
         val b = pairBody
 
         k.note(b, "Stačí raz. Použi druhý PSN účet – hráš na svojom a telefón sa pripája ako druhý používateľ, takže ti neodpojí ovládač.")
+        b.addView(k.secondaryButton("📖  Podrobný návod") { openGuide() }, k.lp(top = 4))
 
         step(b, "1", "Prihlás sa do PSN druhým účtom")
         b.addView(k.secondaryButton("Prihlásiť sa do PSN") {
@@ -369,7 +371,8 @@ class MainActivity : Activity(), Engine.Ui {
         // Pomoc
         val h = k.card(col)
         k.cardTitle(h, "🛟", "Pomoc")
-        h.addView(k.secondaryButton("🧾  Záznam udalostí (pre opravu chýb)") { showLog() }, k.lp(top = 6))
+        h.addView(k.primaryButton("📖  Návod na inštaláciu a nastavenie") { openGuide() }, k.lp(top = 6))
+        h.addView(k.secondaryButton("🧾  Záznam udalostí (pre opravu chýb)") { showLog() }, k.lp(top = 10))
         k.note(h, "Tipy: PS5 pripoj k routeru káblom. Na Xiaomi/Samsung nastav pre PS5 Preklad batériu „Bez obmedzení“, inak sa pri zhasnutom displeji vypne.")
         h.addView(k.text("Verzia ${packageManager.getPackageInfo(packageName, 0).versionName}", 12.5f, SUB), k.lp(top = 8))
     }
@@ -478,6 +481,8 @@ class MainActivity : Activity(), Engine.Ui {
     }
 
     // ================= Akcie =================
+
+    private fun openGuide() = startActivity(Intent(this, GuideActivity::class.java))
 
     private fun showLog() {
         val text = try {
