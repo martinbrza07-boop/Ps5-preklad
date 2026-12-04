@@ -111,6 +111,11 @@ class Prefs(ctx: Context) {
 
     val paired: Boolean get() = registKey.isNotEmpty() && morning.isNotEmpty() && ps5Host.isNotEmpty()
 
+    /** S kľúčom Gemini: 1 = počkať na AI preklad (bez preskakovania), 0 = hneď offline a potom vylepšiť. */
+    var aiMode: Int
+        get() = int("aiMode", 1)
+        set(v) = setInt("aiMode", v)
+
     /** Názov hry – pomáha AI prekladu s menami a kontextom. */
     var gameName: String
         get() = str("gameName", "")

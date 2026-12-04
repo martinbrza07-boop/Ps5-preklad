@@ -336,7 +336,10 @@ class MainActivity : Activity(), Engine.Ui {
         aiState = k.pill("", SUB)
         head.addView(aiState)
         ai.addView(head, k.lp(bottom = 6))
-        k.note(ai, "Nepovinné. Titulok sa najprv ukáže hneď z offline prekladu a o chvíľu ho nahradí prirodzenejší AI preklad. Bezplatný kľúč: aistudio.google.com/apikey")
+        k.note(ai, "Nepovinné. Prirodzenejší preklad, pozná mená a rod postáv. Bezplatný kľúč: aistudio.google.com/apikey")
+        k.label(ai, "Kedy ukázať titulok")
+        k.segmented(ai, listOf("Počkať na AI", "Hneď + vylepšiť"), if (prefs.aiMode == 1) 0 else 1) { i -> prefs.aiMode = if (i == 0) 1 else 0 }
+        k.note(ai, "Počkať na AI: titulok sa ukáže raz, asi o pol sekundy neskôr. Hneď + vylepšiť: ukáže sa okamžite a o chvíľu sa nahradí presnejším prekladom.")
         val game = k.input("Názov hry (napr. The Last of Us)", prefs.gameName)
         ai.addView(game, k.lp(top = 6))
         val key = k.input("Gemini API kľúč", prefs.geminiKey, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)

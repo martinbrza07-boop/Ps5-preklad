@@ -93,14 +93,24 @@ object Engine {
             val cached = translator.cachedAi(line, speaker)
             if (cached != null) { send(id, shown(cached), orig); return@execute }
 
-            send(id, shown(translator.offline(line)), orig)
-
-            if (translator.geminiActive) {
-                aiWorker.execute {
-                    // Ak medzitým prišla novšia replika, AI preklad už nemá zmysel zobrazovať.
-                    val better = translator.ai(line, speaker) ?: return@execute
-                    if (currentId == id) send(id, shown(better), orig)
-                }
+            if (!translator.geminiActive) {
+                send(id, shown(translator.offline(line)), orig)
+                return@execute
+            }
+            if (prefs.aiMode == 1) {
+                // Počkať na AI: titulok sa ukáže raz, bez preskakovania. Ak AI neodpovie včas, použije sa offline.
+                val future = aiWorker.submit<String?> { translator.ai(line, speaker) }
+                val better = try { future.get(2500, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: Exception) { null }
+                send(id, shown(better ?: translator.offline(line)), orig)
+                return@execute
+            }
+            // Hneď offline, potom vylepšiť AI prekladom tej istej repliky.
+            val quick = translator.offline(line)
+            send(id, shown(quick), orig)
+            aiWorker.execute {
+                // Ak medzitým prišla novšia replika, AI preklad už nemá zmysel zobrazovať.
+                val better = translator.ai(line, speaker) ?: return@execute
+                if (currentId == id && better != quick) send(id, shown(better), orig)
             }
         }
     }
