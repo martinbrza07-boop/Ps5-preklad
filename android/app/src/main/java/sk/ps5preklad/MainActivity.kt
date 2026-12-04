@@ -306,12 +306,21 @@ class MainActivity : Activity(), Engine.Ui {
         k.cardTitle(look, "📺", "Vzhľad na TV")
         k.note(look, "Zmeny sa na TV prejavia hneď – zelený rámček v náhľade ukazuje výsledok.")
         k.slider(look, "Výška od spodku", 0, 85, prefs.subPos, " %") { prefs.subPos = it; Engine.pushConfig(); redrawPreview() }
+        k.slider(look, "Šírka titulkov", 40, 100, prefs.subWidth, " %") { prefs.subWidth = it; Engine.pushConfig(); redrawPreview() }
         k.slider(look, "Veľkosť písma", 24, 90, prefs.fontSize, " px") { prefs.fontSize = it; Engine.pushConfig(); redrawPreview() }
         k.slider(look, "Tmavosť pozadia", 0, 100, prefs.subBg, " %") { prefs.subBg = it; Engine.pushConfig(); redrawPreview() }
         k.label(look, "Anglický originál pod prekladom")
         k.segmented(look, listOf("Skryť", "Zobraziť"), if (prefs.showOrig) 1 else 0) { i ->
             prefs.showOrig = i == 1; Engine.pushConfig()
         }
+
+        val time = k.card(col)
+        k.cardTitle(time, "⏱️", "Čas na prečítanie")
+        k.note(time, "Dlhší titulok ostane na TV dlhšie. Ak príde ďalšia replika skôr, predchádzajúca sa posunie vyššie a ostane, kým ju nedočítaš.")
+        k.slider(time, "Čas na prečítanie", 50, 300, prefs.readPct, " %") { prefs.readPct = it; Engine.pushConfig() }
+        k.slider(time, "Najkratšie zobrazenie", 1, 10, prefs.minShow, " s") { prefs.minShow = it; Engine.pushConfig() }
+        k.label(time, "Predchádzajúci titulok nechať na dočítanie")
+        k.segmented(time, listOf("Áno", "Nie"), if (prefs.stack) 0 else 1) { i -> prefs.stack = i == 0; Engine.pushConfig() }
 
         val lang = k.card(col)
         k.cardTitle(lang, "🌍", "Jazyk prekladu")
@@ -452,7 +461,7 @@ class MainActivity : Activity(), Engine.Ui {
             color = android.graphics.Color.WHITE; textSize = fontPx
             typeface = android.graphics.Typeface.DEFAULT_BOLD; textAlign = android.graphics.Paint.Align.CENTER
         }
-        val tw = tp.measureText(sample)
+        val tw = minOf(tp.measureText(sample), w * p.subWidth / 100f - 52f * scale)
         val padX = 26f * scale; val padY = 10f * scale
         val boxH = fontPx * 1.25f + padY * 2
         val bottom = h - h * p.subPos / 100f

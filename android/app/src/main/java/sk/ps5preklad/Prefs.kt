@@ -50,6 +50,26 @@ class Prefs(ctx: Context) {
         get() = int("showOrig", 0) == 1
         set(v) = setInt("showOrig", if (v) 1 else 0)
 
+    /** Šírka oblasti titulkov na TV v % šírky obrazovky. */
+    var subWidth: Int
+        get() = int("subWidth", 90)
+        set(v) = setInt("subWidth", v)
+
+    /** Čas na prečítanie titulku v % (100 = ~15 znakov za sekundu). */
+    var readPct: Int
+        get() = int("readPct", 120)
+        set(v) = setInt("readPct", v)
+
+    /** Najkratší čas zobrazenia titulku v sekundách. */
+    var minShow: Int
+        get() = int("minShow", 3)
+        set(v) = setInt("minShow", v)
+
+    /** Predchádzajúci titulok ostane nad novým, kým sa nedočíta. */
+    var stack: Boolean
+        get() = int("stack", 1) == 1
+        set(v) = setInt("stack", if (v) 1 else 0)
+
     /** Poloha titulkov na TV: vzdialenosť od spodného okraja v % výšky. */
     var subPos: Int
         get() = int("subPos", 7)

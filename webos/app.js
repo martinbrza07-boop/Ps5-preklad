@@ -6,7 +6,7 @@
   'use strict';
 
   var PORT = 8765;
-  var TV_VERSION = '1.4.0';
+  var TV_VERSION = '1.5.0';
   var KEY = { OK: 13, BACK: 461, UP: 38, DOWN: 40, LEFT: 37, RIGHT: 39, RED: 403 };
 
   var hdmi = document.getElementById('hdmi');
@@ -29,7 +29,11 @@
     showOrig: load('orig', '0') === '1',
     fontSize: parseInt(load('font', '46'), 10) || 46,
     pos: parseInt(load('pos', '7'), 10),
-    bg: parseInt(load('bg', '72'), 10)
+    bg: parseInt(load('bg', '72'), 10),
+    width: parseInt(load('width', '90'), 10) || 90,
+    readPct: parseInt(load('readPct', '120'), 10) || 120,
+    minShow: parseFloat(load('minShow', '3')) || 3,
+    stack: load('stack', '1') === '1'
   };
   var lastId = 0;
 
@@ -46,29 +50,89 @@
   }
 
   /* ---------- Titulky ---------- */
-  var hideTimer = null;
+  /* Každý titulok ostane na obrazovke aspoň tak dlho, ako treba na jeho prečítanie.
+   * Keď príde ďalšia replika skôr, predchádzajúca sa posunie vyššie a dočíta sa. */
+  var items = [];          // { id, el, minEnd, cleared }
+  var ticker = null;
+  var bgAlpha = 0.72;
+
   function applyFont() {
     sub.style.fontSize = cfg.fontSize + 'px';
     subWrap.style.bottom = (isNaN(cfg.pos) ? 7 : cfg.pos) + '%';
-    var a = (isNaN(cfg.bg) ? 72 : cfg.bg) / 100;
-    sub.style.background = 'rgba(0,0,0,' + a + ')';
-    sub.style.textShadow = a < 0.3 ? '0 0 6px #000, 0 2px 3px #000, 0 0 2px #000' : '0 2px 4px #000';
+    var side = (100 - Math.max(40, Math.min(100, cfg.width))) / 2;
+    subWrap.style.left = side + '%';
+    subWrap.style.right = side + '%';
+    bgAlpha = (isNaN(cfg.bg) ? 72 : cfg.bg) / 100;
+    for (var i = 0; i < items.length; i++) styleItem(items[i].el);
   }
-
-  function showSub(text, orig) {
-    sub.textContent = text;
+  function styleItem(el) {
+    el.style.background = 'rgba(0,0,0,' + bgAlpha + ')';
+    el.style.textShadow = bgAlpha < 0.3 ? '0 0 6px #000, 0 2px 3px #000, 0 0 2px #000' : '0 2px 4px #000';
+  }
+  /** Čas na prečítanie: ~15 znakov za sekundu pri 100 %, najmenej minShow sekúnd. */
+  function readMs(text) {
+    var perChar = 67 * (cfg.readPct / 100);
+    return Math.max(cfg.minShow * 1000, 700 + text.length * perChar);
+  }
+  function fill(el, text, orig) {
+    el.textContent = text;
     if (cfg.showOrig && orig) {
       var o = document.createElement('span');
       o.className = 'orig';
       o.textContent = orig;
-      sub.appendChild(o);
+      el.appendChild(o);
     }
-    subWrap.className = '';
-    clearTimeout(hideTimer);
-    // Pojistka: titulok zmizne sám, ak by neprišla správa „clear“.
-    hideTimer = setTimeout(hideSub, Math.max(5000, text.length * 90 + 2500));
   }
-  function hideSub() { subWrap.className = 'off'; }
+  function removeItem(it) {
+    var i = items.indexOf(it);
+    if (i >= 0) items.splice(i, 1);
+    if (it.el.parentNode) it.el.parentNode.removeChild(it.el);
+  }
+  function markOld() {
+    for (var i = 0; i < items.length; i++) items[i].el.className = (i < items.length - 1) ? 'item old' : 'item';
+  }
+  function tick() {
+    var now = Date.now();
+    for (var i = items.length - 1; i >= 0; i--) {
+      var it = items[i];
+      var last = i === items.length - 1;
+      // staršia replika: preč, keď uplynul čas na prečítanie
+      // posledná: preč, keď z hry zmizla (clear) a uplynul čas, alebo poistka 8 s navyše
+      if ((!last && now >= it.minEnd) || (last && it.cleared && now >= it.minEnd) || now >= it.minEnd + 8000) removeItem(it);
+    }
+    markOld();
+    if (!items.length) { clearInterval(ticker); ticker = null; }
+  }
+  function ensureTicker() { if (!ticker) ticker = setInterval(tick, 200); }
+
+  function showSub(text, orig, id) {
+    var now = Date.now();
+    var lastIt = items.length ? items[items.length - 1] : null;
+    if (id && lastIt && lastIt.id === id) {
+      // tá istá replika (napr. presnejší AI preklad) – len vymeníme text a predĺžime čas
+      fill(lastIt.el, text, orig);
+      lastIt.minEnd = Math.max(lastIt.minEnd, now + readMs(text) * 0.6);
+      return;
+    }
+    var el = document.createElement('div');
+    el.className = 'item';
+    styleItem(el);
+    fill(el, text, orig);
+    var it = { id: id, el: el, minEnd: now + readMs(text), cleared: false };
+    // bez skladania: predchádzajúcu nahradí hneď
+    if (!cfg.stack) { while (items.length) removeItem(items[0]); }
+    items.push(it);
+    sub.appendChild(el);
+    while (items.length > 2) removeItem(items[0]);
+    markOld();
+    subWrap.className = '';
+    ensureTicker();
+  }
+  function clearSubs() {
+    for (var i = 0; i < items.length; i++) items[i].cleared = true;
+    ensureTicker();
+  }
+  function hideSub() { while (items.length) removeItem(items[0]); }
 
   /* ---------- Preklad celej obrazovky ---------- */
   var toastTimer = null;
@@ -147,7 +211,7 @@
         // Staršia replika (napr. neskorý AI preklad) nesmie prepísať novšiu.
         if (m.id < lastId) return;
         lastId = m.id;
-        showSub(m.text, m.orig);
+        showSub(m.text, m.orig, m.id);
       } else if (m.type === 'overlay') {
         renderOverlay(m.items || []);
       } else if (m.type === 'overlayBusy') {
@@ -155,14 +219,17 @@
       } else if (m.type === 'overlayError') {
         showToast(m.text || 'Preklad obrazovky zlyhal', 4000);
       } else if (m.type === 'clear') {
-        clearTimeout(hideTimer);
-        hideTimer = setTimeout(hideSub, 600);
+        clearSubs();
       } else if (m.type === 'config') {
         if (m.fontSize) { cfg.fontSize = m.fontSize; save('font', String(cfg.fontSize)); }
         if (typeof m.pos === 'number') { cfg.pos = m.pos; save('pos', String(cfg.pos)); }
         applyFont();
         if (typeof m.bg === 'number') { cfg.bg = m.bg; save('bg', String(cfg.bg)); }
         if (typeof m.orig === 'boolean') { cfg.showOrig = m.orig; save('orig', cfg.showOrig ? '1' : '0'); }
+        if (typeof m.width === 'number') { cfg.width = m.width; save('width', String(cfg.width)); }
+        if (typeof m.readPct === 'number') { cfg.readPct = m.readPct; save('readPct', String(cfg.readPct)); }
+        if (typeof m.minShow === 'number') { cfg.minShow = m.minShow; save('minShow', String(cfg.minShow)); }
+        if (typeof m.stack === 'boolean') { cfg.stack = m.stack; save('stack', cfg.stack ? '1' : '0'); }
         applyFont();
       }
     };

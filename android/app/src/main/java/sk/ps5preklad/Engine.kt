@@ -54,6 +54,10 @@ object Engine {
         .put("pos", prefs.subPos)
         .put("bg", prefs.subBg)
         .put("orig", prefs.showOrig)
+        .put("width", prefs.subWidth)
+        .put("readPct", prefs.readPct)
+        .put("minShow", prefs.minShow)
+        .put("stack", prefs.stack)
 
     fun pushConfig() = server.broadcast(configMessage())
 

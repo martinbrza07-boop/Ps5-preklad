@@ -14,13 +14,17 @@ html, body {
   transition: opacity 0.25s;
 }
 #subWrap.off { opacity: 0; }
-#sub {
-  display: inline-block;
-  font-size: 46px; line-height: 1.25; font-weight: 600;
+#sub { font-size: 46px; }
+#sub .item {
+  display: table; margin: 8px auto 0;
+  line-height: 1.25; font-weight: 600;
   padding: 10px 26px; border-radius: 10px;
   background: rgba(0, 0, 0, 0.72);
   text-shadow: 0 2px 4px #000;
+  transition: opacity 0.3s;
 }
+/* predchádzajúca replika, ktorá ešte ostáva na dočítanie */
+#sub .item.old { opacity: 0.72; font-size: 0.86em; }
 #sub .orig {
   display: block; font-size: 0.55em; font-weight: 400; opacity: 0.7; margin-top: 4px;
 }
