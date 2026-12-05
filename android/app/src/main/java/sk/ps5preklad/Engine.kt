@@ -80,7 +80,10 @@ object Engine {
      * Gemini, o chvíľu ho nahradí presnejší AI preklad tej istej repliky.
      */
     fun publish(orig: String, replace: Boolean = false) {
+        val t0 = System.currentTimeMillis()
         worker.execute {
+            val waited = System.currentTimeMillis() - t0
+            if (waited > 1500) android.util.Log.w("Engine", "Preklad čakal v rade ${waited} ms")
             // replace = titulok sa len dopísal → tá istá replika (rovnaké id), TV ju prepíše na mieste
             val id = if (replace && currentId != 0L) currentId else counter.incrementAndGet()
             currentId = id
@@ -103,7 +106,9 @@ object Engine {
             if (prefs.aiMode == 1) {
                 // Počkať na AI: titulok sa ukáže raz, bez preskakovania. Ak AI neodpovie včas, použije sa offline.
                 val future = aiWorker.submit<String?> { translator.ai(line, speaker) }
+                val tA = System.currentTimeMillis()
                 val better = try { future.get(2500, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: Exception) { null }
+                android.util.Log.i("Engine", "AI preklad ${if (better != null) "za ${System.currentTimeMillis() - tA} ms" else "neprišiel včas – offline"}")
                 send(id, shown(better ?: translator.offline(line)), orig)
                 return@execute
             }

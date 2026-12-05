@@ -562,8 +562,8 @@ class MainActivity : Activity(), Engine.Ui {
 
     private fun showLog() {
         val text = try {
-            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "400", "-v", "time",
-                "ChiakiBridge:V", "CaptureService:V", "SubTranslator:V", "AndroidRuntime:E", "libc:F", "DEBUG:F", "*:S"))
+            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "800", "-v", "time",
+                "ChiakiBridge:I", "CaptureService:V", "SubTranslator:V", "Engine:V", "AndroidRuntime:E", "libc:F", "DEBUG:F", "*:S"))
             p.inputStream.bufferedReader().readText().ifBlank { "(záznam je prázdny)" }
         } catch (e: Exception) { "Záznam sa nepodarilo načítať: ${e.message}" }
         val tv = TextView(this).apply {

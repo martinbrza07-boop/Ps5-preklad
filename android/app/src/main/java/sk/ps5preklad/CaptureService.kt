@@ -179,6 +179,7 @@ class CaptureService : Service() {
         Engine.status("Pripájam sa k PS5 (${p.ps5Host})…")
         g.resetFrameCount()
         connectedAt = 0L
+        lastFrameAt = 0L
         val handle = try {
             ChiakiNative.sessionStart(p.ps5Host, p.registKey, p.morning, p.resolution, g.surface, listener)
         } catch (e: Throwable) {
@@ -216,10 +217,41 @@ class CaptureService : Service() {
     }
 
     /** Ak po pripojení dlho neprichádza obraz, spojenie sa obnoví. */
+    // ---- Diagnostika: štatistika každých 5 s do záznamu ----
+    private var lastFrameAt = 0L
+    private var statAt = 0L
+    private var statFrames = 0
+    private var statOcr = 0
+    private var rejCenter = 0
+    private var rejWords = 0
+    private var rejBright = 0
+    private var lastRejected = ""
+
+    private fun stats() {
+        val now = System.currentTimeMillis()
+        if (statAt == 0L) statAt = now
+        if (now - statAt < 5000) return
+        Log.i(TAG, "Stav: snímky=$statFrames/5s, OCR=$statOcr, odmietnuté stred=$rejCenter slová=$rejWords jas=$rejBright" +
+            (if (lastRejected.isNotEmpty()) ", naposledy odmietnuté: \"$lastRejected\"" else "") +
+            ", posledný obraz pred ${if (lastFrameAt == 0L) "-" else ((now - lastFrameAt) / 1000).toString() + " s"}")
+        statAt = now; statFrames = 0; statOcr = 0; rejCenter = 0; rejWords = 0; rejBright = 0; lastRejected = ""
+    }
+
     private fun watchdog() {
+        stats()
         val g = gl ?: return
+        val now = System.currentTimeMillis()
+        // Obraz zamrzol (po výpadku Wi‑Fi dekodér čaká na nový celý snímok) → hneď obnoviť spojenie.
+        if (session != 0L && connectedAt != 0L && lastFrameAt != 0L && now - lastFrameAt > 5000) {
+            Log.w(TAG, "Obraz z PS5 zamrzol na ${(now - lastFrameAt) / 1000} s, obnovujem spojenie")
+            lastFrameAt = 0L
+            closeSession()
+            Engine.status("Obraz z PS5 zamrzol – obnovujem spojenie…")
+            handler?.postDelayed({ connect() }, 500)
+            return
+        }
         if (session == 0L || connectedAt == 0L || g.frames > 0) return
-        if (System.currentTimeMillis() - connectedAt > 15000) {
+        if (now - connectedAt > 15000) {
             Log.w(TAG, "Neprichádza obraz, obnovujem spojenie")
             closeSession()
             Engine.status("Nedostávam obraz z PS5, skúšam znova…")
@@ -231,6 +263,8 @@ class CaptureService : Service() {
         val g = gl ?: return
         if (!g.update()) return
         val now = System.currentTimeMillis()
+        lastFrameAt = now
+        statFrames++
         val wantPreview = Engine.ui != null && now - lastPreviewAt > 700
 
         val p = Engine.prefs
@@ -323,6 +357,7 @@ class CaptureService : Service() {
      */
     private fun ocr(b: Bitmap, cropLeft: Int, frameW: Int): String {
         val result = Tasks.await(recognizer.process(InputImage.fromBitmap(b, 0)), 3, TimeUnit.SECONDS)
+        statOcr++
         val p = Engine.prefs
         val lines = result.textBlocks
             .sortedBy { it.boundingBox?.top ?: 0 }
@@ -336,12 +371,12 @@ class CaptureService : Service() {
                 if (p.centerOnly) {
                     val cx = cropLeft + box.exactCenterX()
                     val off = kotlin.math.abs(cx - frameW / 2f) / frameW
-                    if (off > 0.14f) return@filter false
+                    if (off > 0.14f) { rejCenter++; lastRejected = t; return@filter false }
                 }
                 // 2) zmysluplné slová
-                if (!looksLikeWords(t)) return@filter false
+                if (!looksLikeWords(t)) { rejWords++; lastRejected = t; return@filter false }
                 // 3) svetlé písmo
-                if (p.brightOnly && brightRatio(b, box) < 0.05f) return@filter false
+                if (p.brightOnly && brightRatio(b, box) < 0.05f) { rejBright++; lastRejected = t; return@filter false }
                 true
             }
             .map { it.text.trim() }
@@ -425,9 +460,11 @@ class CaptureService : Service() {
         // Tá istá veta, ktorá na chvíľu zmizla alebo sa mierne zmenila → neposielať znova.
         if (le != null && similarity(le, best) >= 0.8) return
         if (recent.any { similarity(it.first, best) >= 0.8 || isContinuation(best, it.first) }) {
+            Log.i(TAG, "Preskočené (opakovanie): \"$best\"")
             lastEmitted = best
             return
         }
+        Log.i(TAG, "Titulok: \"$best\"")
         lastEmitted = best
         recent.addLast(best to now)
         while (recent.size > 6) recent.removeFirst()
