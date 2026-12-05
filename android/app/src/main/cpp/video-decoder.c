@@ -219,3 +219,30 @@ static void *android_chiaki_video_decoder_output_thread_func(void *user)
 
 	return NULL;
 }
+
+/**
+ * Reštart zaseknutého dekodéra (napr. po poškodených snímkach pri výpadku Wi‑Fi):
+ * zastaví a zahodí kodek a vytvorí nový na tom istom Surface. Spojenie s PS5 ostáva.
+ */
+void android_chiaki_video_decoder_reset(AndroidChiakiVideoDecoder *decoder, JNIEnv *env, jobject surface)
+{
+	chiaki_mutex_lock(&decoder->codec_mutex);
+	if(decoder->codec)
+	{
+		decoder->shutdown_output = true;
+		AMediaCodec_stop(decoder->codec);
+		chiaki_mutex_unlock(&decoder->codec_mutex);
+		chiaki_thread_join(&decoder->output_thread, NULL);
+		chiaki_mutex_lock(&decoder->codec_mutex);
+		AMediaCodec_delete(decoder->codec);
+		decoder->codec = NULL;
+		decoder->shutdown_output = false;
+	}
+	if(decoder->window)
+	{
+		ANativeWindow_release(decoder->window);
+		decoder->window = NULL;
+	}
+	chiaki_mutex_unlock(&decoder->codec_mutex);
+	android_chiaki_video_decoder_set_surface(decoder, env, surface);
+}

@@ -25,5 +25,8 @@ object ChiakiNative {
 
     @JvmStatic external fun sessionStop(handle: Long)
 
+    /** Reštart zaseknutého dekodéra (spojenie s PS5 ostáva) + požiadavka na nový celý snímok. */
+    @JvmStatic external fun resetDecoder(handle: Long, surface: Surface)
+
     @JvmStatic external fun setLoginPin(handle: Long, pin: String)
 }

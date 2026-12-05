@@ -18,6 +18,9 @@
 #include <chiaki/session.h>
 #include <chiaki/regist.h>
 
+#include <chiaki/streamconnection.h>
+#include <chiaki/videoreceiver.h>
+
 #include "video-decoder.h"
 
 #define TAG "ChiakiBridge"
@@ -210,6 +213,9 @@ typedef struct
 	jmethodID on_quit;
 	jmethodID on_pin;
 	char *host;
+	uint8_t *header;       // posledná hlavička videa (SPS/PPS) – po reštarte dekodéra ju pošleme znova
+	size_t header_size;
+	bool expect_header;
 } Bridge;
 
 static JNIEnv *attach(int *did_attach)
@@ -257,6 +263,24 @@ static void event_cb(ChiakiEvent *event, void *user)
 		(*env)->ExceptionClear(env);
 	if(did_attach)
 		(*g_vm)->DetachCurrentThread(g_vm);
+}
+
+/** Video z PS5 → dekodér. Prvý blok po zmene profilu je hlavička; tú si odložíme. */
+static bool video_cb(uint8_t *buf, size_t buf_size, void *user)
+{
+	Bridge *b = user;
+	if(b->expect_header)
+	{
+		b->expect_header = false;
+		free(b->header);
+		b->header = malloc(buf_size);
+		if(b->header)
+		{
+			memcpy(b->header, buf, buf_size);
+			b->header_size = buf_size;
+		}
+	}
+	return android_chiaki_video_decoder_video_sample(buf, buf_size, &b->decoder);
 }
 
 static int unhex(const char *s, uint8_t *out, size_t len)
@@ -343,7 +367,8 @@ JNIEXPORT jlong JNICALL FN(sessionStart)(JNIEnv *env, jclass cls, jstring host_s
 	b->on_pin = (*env)->GetMethodID(env, lc, "onLoginPinRequest", "(Z)V");
 
 	chiaki_session_set_event_cb(&b->session, event_cb, b);
-	chiaki_session_set_video_sample_cb(&b->session, android_chiaki_video_decoder_video_sample, &b->decoder);
+	b->expect_header = true;
+	chiaki_session_set_video_sample_cb(&b->session, video_cb, b);
 	err = chiaki_session_start(&b->session);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
@@ -367,9 +392,29 @@ JNIEXPORT void JNICALL FN(sessionStop)(JNIEnv *env, jclass cls, jlong handle)
 	chiaki_session_fini(&b->session);
 	android_chiaki_video_decoder_fini(&b->decoder);
 	(*env)->DeleteGlobalRef(env, b->listener);
+	free(b->header);
 	free(b->host);
 	free(b->log);
 	free(b);
+}
+
+/** Reštart zaseknutého dekodéra + požiadavka na nový celý snímok z PS5. */
+JNIEXPORT void JNICALL FN(resetDecoder)(JNIEnv *env, jclass cls, jlong handle, jobject surface)
+{
+	Bridge *b = (Bridge *)(intptr_t)handle;
+	if(!b)
+		return;
+	__android_log_print(ANDROID_LOG_WARN, TAG, "Reštartujem dekodér videa");
+	android_chiaki_video_decoder_reset(&b->decoder, env, surface);
+	if(b->header && b->header_size)
+		android_chiaki_video_decoder_video_sample(b->header, b->header_size, &b->decoder);
+	ChiakiVideoReceiver *vr = b->session.stream_connection.video_receiver;
+	if(vr && vr->frame_index_cur >= 0)
+	{
+		ChiakiSeqNum16 start = (ChiakiSeqNum16)(vr->frame_index_prev_complete + 1);
+		ChiakiSeqNum16 end = (ChiakiSeqNum16)vr->frame_index_cur;
+		stream_connection_send_corrupt_frame(&b->session.stream_connection, start, end);
+	}
 }
 
 JNIEXPORT void JNICALL FN(setLoginPin)(JNIEnv *env, jclass cls, jlong handle, jstring pin_str)

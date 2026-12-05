@@ -229,6 +229,7 @@ class CaptureService : Service() {
     private var rejBright = 0
     private var lastRejected = ""
     private var seenFrames = 0
+    private var lastDecoderReset = 0L
     private var statBaseFrames = 0
 
     private fun stats() {
@@ -248,6 +249,12 @@ class CaptureService : Service() {
         val g = gl ?: return
         val now = System.currentTimeMillis()
         if (g.frames != seenFrames) { seenFrames = g.frames; lastFrameAt = now }
+        // Dekodér sa zasekol po poškodených snímkach → reštart len dekodéra (rýchle, spojenie ostáva).
+        if (session != 0L && connectedAt != 0L && lastFrameAt != 0L && now - lastFrameAt > 2500 && now - lastDecoderReset > 4000) {
+            lastDecoderReset = now
+            Log.w(TAG, "Obraz neprichádza ${(now - lastFrameAt) / 1000} s – reštartujem dekodér")
+            try { ChiakiNative.resetDecoder(session, g.surface) } catch (e: Throwable) { Log.e(TAG, "resetDecoder", e) }
+        }
         // Obraz úplne zamrzol (dlhý výpadok Wi‑Fi) → obnoviť spojenie.
         // Pri nehybnom obraze PS5 posiela snímky zriedka – zasiahneme až pri dlhom výpadku.
         if (session != 0L && connectedAt != 0L && lastFrameAt != 0L && now - lastFrameAt > 30000) {
