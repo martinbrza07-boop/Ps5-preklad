@@ -311,6 +311,13 @@ class MainActivity : Activity(), Engine.Ui {
         k.segmented(area, listOf("Len svetlé písmo", "Akékoľvek písmo"), if (prefs.brightOnly) 0 else 1) { i -> prefs.brightOnly = i == 0 }
         k.note(area, "Titulky bývajú v strede a bielym písmom. Ak má hra titulky inde alebo farebné, prepni na „Celý rámček“ alebo „Akékoľvek písmo“.")
 
+        val scr = k.card(col)
+        k.cardTitle(scr, "📱", "Preklad textu na obrazovke")
+        k.note(scr, "Celú obrazovku preložíš tlačidlom OK na ovládači TV, alebo tlačidlom hlasitosti na telefóne v Režime hrania (funguje aj Bluetooth spúšť na selfie). Druhé stlačenie preklad zavrie.")
+        k.label(scr, "Automaticky (skúšobné)")
+        k.segmented(scr, listOf("Vypnuté", "Zapnuté"), if (prefs.autoScreen) 1 else 0) { i -> prefs.autoScreen = i == 1 }
+        k.note(scr, "Keď sa v strede obrazu objaví viac riadkov textu (telefón v hre, list, správy), preloží sa sám. Keď text zmizne, preklad sa zavrie.")
+
         val look = k.card(col)
         k.cardTitle(look, "📺", "Vzhľad na TV")
         k.note(look, "Zmeny sa na TV prejavia hneď – zelený rámček v náhľade ukazuje výsledok.")

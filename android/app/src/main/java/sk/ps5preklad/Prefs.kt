@@ -55,6 +55,11 @@ class Prefs(ctx: Context) {
         get() = int("subBg", 72)
         set(v) = setInt("subBg", v)
 
+    /** Automaticky preložiť obrazovku, keď sa v strede objaví veľa textu (telefón, list…). */
+    var autoScreen: Boolean
+        get() = int("autoScreen", 0) == 1
+        set(v) = setInt("autoScreen", if (v) 1 else 0)
+
     /** Zobraziť pod prekladom aj anglický originál. */
     var showOrig: Boolean
         get() = int("showOrig", 0) == 1

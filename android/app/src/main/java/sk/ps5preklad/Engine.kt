@@ -43,6 +43,7 @@ object Engine {
         translator = SubTranslator(prefs)
         server.onConnectMessage = { configMessage() }
         server.onScanRequest = { requestScan() }
+        server.onOverlayClosed = { overlayShown = false }
         server.onClientsChanged = { n -> main.post { ui?.onClients(n) } }
         server.start()
         worker.execute { translator.prepare() }
@@ -138,13 +139,28 @@ object Engine {
         CaptureService.requestScan()
     }
 
+    /** Je na TV práve otvorený preklad celej obrazovky? */
+    @Volatile var overlayShown = false
+
+    /** Tlačidlo (hlasitosť / spúšť): otvorí alebo zavrie preklad obrazovky. */
+    fun toggleScan() {
+        if (overlayShown) closeOverlay() else requestScan()
+    }
+
+    fun closeOverlay() {
+        overlayShown = false
+        server.broadcast(JSONObject().put("type", "overlayClose"))
+        status("Preklad obrazovky zavretý")
+    }
+
     fun scanFailed(msg: String) {
         server.broadcast(JSONObject().put("type", "overlayError").put("text", msg))
     }
 
-    fun publishScan(items: List<ScanItem>) {
+    fun publishScan(items: List<ScanItem>, auto: Boolean = false) {
         aiWorker.execute {
             if (items.isEmpty()) {
+                if (auto) return@execute
                 scanFailed("Na obrazovke som nenašiel text na preklad.")
                 return@execute
             }
@@ -156,6 +172,7 @@ object Engine {
                     .put("x", item.x.toDouble()).put("y", item.y.toDouble()).put("w", item.w.toDouble()).put("h", item.h.toDouble())
                     .put("lines", item.lines))
             }
+            overlayShown = true
             server.broadcast(JSONObject().put("type", "overlay").put("items", arr))
             status("Obrazovka preložená (${items.size} blokov) ✔")
         }

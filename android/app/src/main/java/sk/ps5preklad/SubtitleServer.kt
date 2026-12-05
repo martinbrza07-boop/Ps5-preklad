@@ -31,6 +31,7 @@ class SubtitleServer(private val assets: android.content.res.AssetManager) {
     var onConnectMessage: (() -> JSONObject)? = null
     /** TV žiada preklad celej obrazovky (tlačidlo OK). */
     var onScanRequest: (() -> Unit)? = null
+    var onOverlayClosed: (() -> Unit)? = null
     var onClientsChanged: ((Int) -> Unit)? = null
 
     val clientCount: Int get() = clients.size
@@ -131,6 +132,11 @@ class SubtitleServer(private val assets: android.content.res.AssetManager) {
                 }
                 path == "/scan" -> {
                     onScanRequest?.invoke()
+                    respond(out, 200, "text/plain", "ok".toByteArray())
+                    s.close()
+                }
+                path == "/overlay-closed" -> {
+                    onOverlayClosed?.invoke()
                     respond(out, 200, "text/plain", "ok".toByteArray())
                     s.close()
                 }

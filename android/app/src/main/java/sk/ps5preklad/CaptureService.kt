@@ -40,6 +40,7 @@ class CaptureService : Service() {
         private const val NOTIF_ID = 1
         private const val TAG = "CaptureService"
         private const val INTERVAL_MS = 200L
+        private const val AUTO_MS = 1500L
         private const val RETRY_MS = 8000L
     }
 
@@ -217,6 +218,8 @@ class CaptureService : Service() {
             if (scanRequested) {
                 scanRequested = false
                 try { scanScreen() } catch (e: Exception) { Log.e(TAG, "Preklad obrazovky zlyhal", e) }
+            } else if (Engine.prefs.autoScreen) {
+                try { autoScreen() } catch (e: Exception) { Log.e(TAG, "Auto preklad zlyhal", e) }
             }
             watchdog()
             handler?.postDelayed(this, INTERVAL_MS)
@@ -314,11 +317,21 @@ class CaptureService : Service() {
      * a pošle do TV preklady s polohou, aby sa zobrazili priamo cez pôvodný text.
      */
     private fun scanScreen() {
-        val g = gl
-        if (g == null || !g.hasImage) {
+        val items = readScreen()
+        if (items == null) {
             Engine.scanFailed("Zatiaľ nemám obraz z PS5.")
             return
         }
+        Log.i(TAG, "Preklad obrazovky: ${items.size} blokov textu")
+        lastAutoKey = autoKey(items)
+        autoEmpty = 0
+        Engine.publishScan(items)
+    }
+
+    /** OCR celej obrazovky – bloky textu s polohou (0..1). */
+    private fun readScreen(): List<Engine.ScanItem>? {
+        val g = gl
+        if (g == null || !g.hasImage) return null
         g.update()
         val (px, size) = g.read(0, 0, g.width, g.height)
         val bmp = Bitmap.createBitmap(px, size[0], size[1], Bitmap.Config.ARGB_8888)
@@ -337,8 +350,56 @@ class CaptureService : Service() {
                 lines.size.coerceAtLeast(1)
             ))
         }
-        Log.i(TAG, "Preklad obrazovky: ${items.size} blokov textu")
-        Engine.publishScan(items)
+        bmp.recycle()
+        return items
+    }
+
+    // ---- Automatický preklad obrazovky (telefón v hre, list, správy…) ----
+    private var autoAt = 0L
+    private var lastAutoKey = ""
+    private var autoEmpty = 0
+
+    /** Bloky „vetného“ textu v strede obrazovky, mimo oblasti titulkov. */
+    private fun centralText(items: List<Engine.ScanItem>): List<Engine.ScanItem> {
+        val p = Engine.prefs
+        val subTop = p.top / 100f
+        val subBottom = p.bottom / 100f
+        val subArea = subTop >= 0.5f
+        return items.filter { it ->
+            val cx = it.x + it.w / 2
+            val cy = it.y + it.h / 2
+            cx in 0.15f..0.85f && cy in 0.08f..0.80f && !(subArea && cy in subTop..subBottom) &&
+                it.text.split(' ').count { w -> w.count { c -> c.isLetter() } >= 2 } >= 3 &&
+                looksLikeWords(it.text)
+        }
+    }
+
+    private fun autoKey(items: List<Engine.ScanItem>): String =
+        centralText(items).joinToString("|") { it.text.lowercase().filter { c -> c.isLetter() } }
+
+    private fun autoScreen() {
+        val now = System.currentTimeMillis()
+        if (now - autoAt < AUTO_MS) return
+        autoAt = now
+        val items = readScreen() ?: return
+        val central = centralText(items)
+        val lineCount = central.sumOf { it.lines }
+        if (lineCount < 3) {
+            // text zmizol → po dvoch prázdnych kontrolách preklad zavrieť
+            if (Engine.overlayShown && lastAutoKey.isNotEmpty() && ++autoEmpty >= 2) {
+                Log.i(TAG, "Auto preklad: text zmizol, zatváram")
+                lastAutoKey = ""
+                autoEmpty = 0
+                Engine.closeOverlay()
+            }
+            return
+        }
+        autoEmpty = 0
+        val key = autoKey(items)
+        if (lastAutoKey.isNotEmpty() && similarity(key, lastAutoKey) >= 0.8) return
+        lastAutoKey = key
+        Log.i(TAG, "Auto preklad: $lineCount riadkov textu v strede")
+        Engine.publishScan(items, auto = true)
     }
 
     /** Zmenšený celý obraz z PS5 pre náhľad v aplikácii. */

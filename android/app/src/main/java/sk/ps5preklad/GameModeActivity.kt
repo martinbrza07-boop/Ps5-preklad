@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -31,7 +32,7 @@ class GameModeActivity : Activity() {
             or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
 
         hint = TextView(this).apply {
-            text = "🎮  Režim hrania\nPreklad beží, Wi‑Fi je v plnom výkone.\nŤukni dvakrát pre ukončenie."
+            text = "🎮  Režim hrania\nPreklad beží, Wi‑Fi je v plnom výkone.\nTlačidlo hlasitosti = preložiť obrazovku na TV.\nŤukni dvakrát pre ukončenie."
             setTextColor(0xFF3A4458.toInt())
             textSize = 15f
             gravity = Gravity.CENTER
@@ -57,6 +58,29 @@ class GameModeActivity : Activity() {
         main.removeCallbacksAndMessages(null)
         main.postDelayed({ hint.animate().alpha(0f).setDuration(800).start() }, 4000)
     }
+
+    private var lastKey = 0L
+
+    /** Tlačidlá hlasitosti alebo Bluetooth spúšť (selfie tlačidlo) → preklad obrazovky na TV. */
+    private fun isTrigger(code: Int) = code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN ||
+        code == KeyEvent.KEYCODE_CAMERA || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_DPAD_CENTER ||
+        code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == KeyEvent.KEYCODE_HEADSETHOOK || code == KeyEvent.KEYCODE_FOCUS
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (!isTrigger(keyCode)) return super.onKeyDown(keyCode, event)
+        val now = System.currentTimeMillis()
+        if (event.repeatCount == 0 && now - lastKey > 600) {
+            lastKey = now
+            val closing = Engine.overlayShown
+            Engine.toggleScan()
+            hint.text = if (closing) "✖  Preklad obrazovky zavretý" else "🔍  Prekladám obrazovku na TV…"
+            showHint()
+        }
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        if (isTrigger(keyCode)) true else super.onKeyUp(keyCode, event)
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)

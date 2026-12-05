@@ -6,7 +6,7 @@
   'use strict';
 
   var PORT = 8765;
-  var TV_VERSION = '1.5.2';
+  var TV_VERSION = '1.6.0';
   var KEY = { OK: 13, BACK: 461, UP: 38, DOWN: 40, LEFT: 37, RIGHT: 39, RED: 403 };
 
   var hdmi = document.getElementById('hdmi');
@@ -155,7 +155,16 @@
   function hideToast() { clearTimeout(toastTimer); toast.className = 'hidden'; }
 
   function overlayOpen() { return overlay.className !== 'hidden'; }
-  function closeOverlay() { overlay.className = 'hidden'; overlay.innerHTML = ''; }
+  function closeOverlay(silent) {
+    if (!overlayOpen()) return;
+    overlay.className = 'hidden'; overlay.innerHTML = '';
+    if (silent || !cfg.ip) return;
+    try {
+      var x = new XMLHttpRequest();
+      x.open('GET', 'http://' + cfg.ip + ':' + PORT + '/overlay-closed', true);
+      x.send();
+    } catch (e) {}
+  }
 
   function requestScan() {
     if (overlayOpen()) { closeOverlay(); return; }
@@ -224,6 +233,9 @@
         showSub(m.text, m.orig, m.id);
       } else if (m.type === 'overlay') {
         renderOverlay(m.items || []);
+      } else if (m.type === 'overlayClose') {
+        hideToast();
+        closeOverlay(true);
       } else if (m.type === 'overlayBusy') {
         showToast('Prekladám obrazovku…', 8000);
       } else if (m.type === 'overlayError') {
