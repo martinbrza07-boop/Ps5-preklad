@@ -258,6 +258,11 @@ class MainActivity : Activity(), Engine.Ui {
         two.addView(k.secondaryButton("📺  Test do TV") { Engine.test() }, k.weight(top = 10, end = 5))
         two.addView(k.secondaryButton("🔍  Preložiť obrazovku") { Engine.requestScan() }, k.weight(top = 10, start = 5))
         c.addView(two)
+        c.addView(k.secondaryButton("🌙  Režim hrania (stabilnejšie Wi‑Fi)") {
+            if (!CaptureService.running) toggle()
+            startActivity(Intent(this, GameModeActivity::class.java))
+        }, k.lp(top = 10))
+        k.note(c, "Telefón ostane zapnutý s čiernou obrazovkou – Wi‑Fi tak nepríde do úsporného režimu a obraz z PS5 nevypadáva.")
 
         // Naživo
         val live = k.card(col)

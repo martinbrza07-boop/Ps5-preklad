@@ -333,11 +333,14 @@ JNIEXPORT jlong JNICALL FN(sessionStart)(JNIEnv *env, jclass cls, jstring host_s
 	{
 		chiaki_connect_video_profile_preset(&ci.video_profile, CHIAKI_VIDEO_RESOLUTION_PRESET_1080p, CHIAKI_VIDEO_FPS_PRESET_30);
 		ci.video_profile.codec = CHIAKI_CODEC_H265;
+		// Na čítanie titulkov stačí menší dátový tok – menej strát na Wi‑Fi.
+		ci.video_profile.bitrate = 6000;
 	}
 	else
 	{
 		chiaki_connect_video_profile_preset(&ci.video_profile, CHIAKI_VIDEO_RESOLUTION_PRESET_720p, CHIAKI_VIDEO_FPS_PRESET_30);
 		ci.video_profile.codec = CHIAKI_CODEC_H264;
+		ci.video_profile.bitrate = 4000;
 	}
 	ci.video_profile_auto_downgrade = true;
 	ci.enable_keyboard = false;

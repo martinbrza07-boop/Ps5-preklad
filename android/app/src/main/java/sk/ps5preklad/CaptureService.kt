@@ -52,6 +52,7 @@ class CaptureService : Service() {
     private var connectedAt = 0L
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var wifiLockLow: WifiManager.WifiLock? = null
 
     private var lastSig: IntArray? = null
     private var lastOcr = ""
@@ -133,6 +134,10 @@ class CaptureService : Service() {
             val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             @Suppress("DEPRECATION")
             wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ps5preklad:wifi").apply {
+                setReferenceCounted(false); acquire()
+            }
+            // Nízka odozva Wi‑Fi (bez úsporného režimu) – platí, kým je displej zapnutý (Režim hrania).
+            wifiLockLow = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "ps5preklad:wifi-low").apply {
                 setReferenceCounted(false); acquire()
             }
         } catch (e: Exception) {
@@ -523,6 +528,7 @@ class CaptureService : Service() {
         }
         try { wakeLock?.release() } catch (_: Exception) {}
         try { wifiLock?.release() } catch (_: Exception) {}
+        try { wifiLockLow?.release() } catch (_: Exception) {}
         try { Engine.clear(); Engine.status("Zastavené") } catch (_: Exception) {}
         super.onDestroy()
     }
