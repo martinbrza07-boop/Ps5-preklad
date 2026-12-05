@@ -90,7 +90,16 @@ class GlFrameReader(val width: Int, val height: Int) {
 
         texture = SurfaceTexture(oesTex)
         texture.setDefaultBufferSize(width, height)
-        texture.setOnFrameAvailableListener({ pending = true; frames++ }, handler)
+        // Každý snímok hneď prevezmeme (updateTexImage), aby sa dekodér nezahlcoval a nespomaľoval.
+        // Spracúva sa potom len ten posledný – pri čítaní titulkov stačí ~5 za sekundu.
+        texture.setOnFrameAvailableListener({
+            try {
+                texture.updateTexImage()
+                texture.getTransformMatrix(mtx)
+                pending = true
+                frames++
+            } catch (_: Exception) {}
+        }, handler)
         surface = Surface(texture)
     }
 
@@ -100,8 +109,6 @@ class GlFrameReader(val width: Int, val height: Int) {
     fun update(): Boolean {
         if (!pending) return false
         pending = false
-        texture.updateTexImage()
-        texture.getTransformMatrix(mtx)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo)
         GLES20.glViewport(0, 0, width, height)
         GLES20.glUseProgram(program)

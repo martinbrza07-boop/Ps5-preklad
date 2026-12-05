@@ -180,6 +180,8 @@ class CaptureService : Service() {
         g.resetFrameCount()
         connectedAt = 0L
         lastFrameAt = 0L
+        seenFrames = 0
+        statBaseFrames = 0
         val handle = try {
             ChiakiNative.sessionStart(p.ps5Host, p.registKey, p.morning, p.resolution, g.surface, listener)
         } catch (e: Throwable) {
@@ -226,12 +228,16 @@ class CaptureService : Service() {
     private var rejWords = 0
     private var rejBright = 0
     private var lastRejected = ""
+    private var seenFrames = 0
+    private var statBaseFrames = 0
 
     private fun stats() {
         val now = System.currentTimeMillis()
         if (statAt == 0L) statAt = now
         if (now - statAt < 5000) return
-        Log.i(TAG, "Stav: snímky=$statFrames/5s, OCR=$statOcr, odmietnuté stred=$rejCenter slová=$rejWords jas=$rejBright" +
+        val received = (gl?.frames ?: 0) - statBaseFrames
+        statBaseFrames = gl?.frames ?: 0
+        Log.i(TAG, "Stav: prijaté snímky=$received/5s, spracované=$statFrames, OCR=$statOcr, odmietnuté stred=$rejCenter slová=$rejWords jas=$rejBright" +
             (if (lastRejected.isNotEmpty()) ", naposledy odmietnuté: \"$lastRejected\"" else "") +
             ", posledný obraz pred ${if (lastFrameAt == 0L) "-" else ((now - lastFrameAt) / 1000).toString() + " s"}")
         statAt = now; statFrames = 0; statOcr = 0; rejCenter = 0; rejWords = 0; rejBright = 0; lastRejected = ""
@@ -241,6 +247,7 @@ class CaptureService : Service() {
         stats()
         val g = gl ?: return
         val now = System.currentTimeMillis()
+        if (g.frames != seenFrames) { seenFrames = g.frames; lastFrameAt = now }
         // Obraz úplne zamrzol (dlhý výpadok Wi‑Fi) → obnoviť spojenie.
         // Pri nehybnom obraze PS5 posiela snímky zriedka – zasiahneme až pri dlhom výpadku.
         if (session != 0L && connectedAt != 0L && lastFrameAt != 0L && now - lastFrameAt > 30000) {
