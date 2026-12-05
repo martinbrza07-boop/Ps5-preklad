@@ -56,6 +56,7 @@ class MainActivity : Activity(), Engine.Ui {
     // Titulky
     private lateinit var previewSubs: ImageView
     private lateinit var aiState: TextView
+    private val regionSetters = mutableListOf<(Int) -> Unit>()
 
     // Nastavenia
     private lateinit var pairState: TextView
@@ -297,10 +298,12 @@ class MainActivity : Activity(), Engine.Ui {
         legend.addView(k.pill("▭ číta odtiaľto", RED), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = k.dp(8) })
         legend.addView(k.pill("▭ preklad na TV", GREEN))
         area.addView(legend, k.lp(top = 10))
-        k.slider(area, "Horný okraj", 0, 95, prefs.top, " %") { prefs.top = it; redrawPreview() }
-        k.slider(area, "Dolný okraj", 5, 100, prefs.bottom, " %") { prefs.bottom = it; redrawPreview() }
-        k.slider(area, "Ľavý okraj", 0, 90, prefs.left, " %") { prefs.left = it; redrawPreview() }
-        k.slider(area, "Pravý okraj", 10, 100, prefs.right, " %") { prefs.right = it; redrawPreview() }
+        area.addView(k.primaryButton("🔎  Nájsť titulky automaticky") { startCalibration() }, k.lp(top = 12))
+        k.note(area, "Spusti preklad, v hre pusti scénu s rozhovorom a ťukni sem. Za pár sekúnd sa rámček nastaví sám. Alebo ho nastav ručne:")
+        regionSetters.add(k.slider(area, "Horný okraj", 0, 95, prefs.top, " %") { prefs.top = it; redrawPreview() })
+        regionSetters.add(k.slider(area, "Dolný okraj", 5, 100, prefs.bottom, " %") { prefs.bottom = it; redrawPreview() })
+        regionSetters.add(k.slider(area, "Ľavý okraj", 0, 90, prefs.left, " %") { prefs.left = it; redrawPreview() })
+        regionSetters.add(k.slider(area, "Pravý okraj", 10, 100, prefs.right, " %") { prefs.right = it; redrawPreview() })
         k.label(area, "Ignorovať iný text v hre (nálepky, značky…)")
         k.segmented(area, listOf("Len text v strede", "Celý rámček"), if (prefs.centerOnly) 0 else 1) { i -> prefs.centerOnly = i == 0 }
         k.segmented(area, listOf("Len svetlé písmo", "Akékoľvek písmo"), if (prefs.brightOnly) 0 else 1) { i -> prefs.brightOnly = i == 0 }
@@ -557,6 +560,26 @@ class MainActivity : Activity(), Engine.Ui {
     }
 
     // ================= Akcie =================
+
+    private fun startCalibration() {
+        if (!CaptureService.running) {
+            Toast.makeText(this, "Najprv spusti preklad (Domov → Spustiť preklad).", Toast.LENGTH_LONG).show()
+            return
+        }
+        CaptureService.requestCalibration()
+        Toast.makeText(this, "Pusti v hre scénu, kde postavy rozprávajú. Hľadanie trvá najviac 35 s.", Toast.LENGTH_LONG).show()
+    }
+
+    override fun onCalibrated(ok: Boolean) {
+        if (ok) {
+            val vals = listOf(prefs.top, prefs.bottom, prefs.left, prefs.right)
+            regionSetters.forEachIndexed { i, set -> set(vals[i]) }
+            redrawPreview()
+            Toast.makeText(this, "Titulky nájdené – rámček je nastavený ✔", Toast.LENGTH_LONG).show()
+        } else {
+            Toast.makeText(this, "Titulky sa nenašli. Skontroluj, že má hra zapnuté titulky, a skús to počas rozhovoru.", Toast.LENGTH_LONG).show()
+        }
+    }
 
     private fun openGuide() = startActivity(Intent(this, GuideActivity::class.java))
 

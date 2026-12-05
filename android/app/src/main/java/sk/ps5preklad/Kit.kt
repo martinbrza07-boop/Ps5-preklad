@@ -136,13 +136,14 @@ class Kit(private val ctx: Context) {
         parent.addView(row, lp(bottom = 4))
     }
 
-    fun slider(parent: LinearLayout, label: String, min: Int, max: Int, value: Int, suffix: String, onChange: (Int) -> Unit) {
+    /** Posuvník s popisom. Vráti funkciu na nastavenie hodnoty z programu. */
+    fun slider(parent: LinearLayout, label: String, min: Int, max: Int, value: Int, suffix: String, onChange: (Int) -> Unit): (Int) -> Unit {
         val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         head.addView(text(label, 14.5f, TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val v = text("$value$suffix", 14.5f, ACCENT2, true)
         head.addView(v)
         parent.addView(head, lp(top = 10))
-        parent.addView(SeekBar(ctx).apply {
+        val bar = SeekBar(ctx).apply {
             this.max = max - min
             progress = (value - min).coerceIn(0, max - min)
             progressTintList = ColorStateList.valueOf(ACCENT)
@@ -156,7 +157,9 @@ class Kit(private val ctx: Context) {
                 override fun onStartTrackingTouch(s: SeekBar?) {}
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
-        }, lp(top = 2))
+        }
+        parent.addView(bar, lp(top = 2))
+        return { nv -> bar.progress = (nv - min).coerceIn(0, max - min) }
     }
 
     fun input(hint: String, value: String, type: Int = InputType.TYPE_CLASS_TEXT): EditText = EditText(ctx).apply {

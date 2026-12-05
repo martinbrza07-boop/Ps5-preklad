@@ -31,6 +31,7 @@ object Engine {
         fun onSubtitle(orig: String, translated: String) {}
         fun onPreview(bmp: Bitmap, ocr: String) {}
         fun onClients(count: Int) {}
+        fun onCalibrated(ok: Boolean) {}
     }
     @Volatile var ui: Ui? = null
 
@@ -160,6 +161,8 @@ object Engine {
             status("Obrazovka preložená (${items.size} blokov) ✔")
         }
     }
+
+    fun calibrationDone(ok: Boolean) = main.post { ui?.onCalibrated(ok) }
 
     /** Titulky z obrazovky zmizli. */
     fun clear() {

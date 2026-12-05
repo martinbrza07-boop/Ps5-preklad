@@ -36,6 +36,9 @@ class CaptureService : Service() {
         /** Požiadavka na preklad celej obrazovky (spracuje sa na vlákne snímania). */
         @Volatile var scanRequested = false
         fun requestScan() { scanRequested = true }
+        /** Požiadavka na automatické nájdenie titulkov. */
+        @Volatile var calibrateRequested = false
+        fun requestCalibration() { calibrateRequested = true }
         private const val CHANNEL = "preklad"
         private const val NOTIF_ID = 1
         private const val TAG = "CaptureService"
@@ -206,7 +209,12 @@ class CaptureService : Service() {
     private val tick = object : Runnable {
         override fun run() {
             if (!running) return
-            try { processFrame() } catch (e: Exception) { Log.e(TAG, "Chyba pri spracovaní", e) }
+            if (calibrateRequested) { calibrateRequested = false; startCalibration() }
+            if (calibrating) {
+                try { calibrateStep() } catch (e: Exception) { Log.e(TAG, "Hľadanie titulkov zlyhalo", e) }
+            } else {
+                try { processFrame() } catch (e: Exception) { Log.e(TAG, "Chyba pri spracovaní", e) }
+            }
             if (scanRequested) {
                 scanRequested = false
                 try { scanScreen() } catch (e: Exception) { Log.e(TAG, "Preklad obrazovky zlyhal", e) }
@@ -385,6 +393,89 @@ class CaptureService : Service() {
             .replace(" | ", " I ")
             .replace(Regex("^\\| "), "I ")
             .trim()
+    }
+
+    // ---------------- Automatické nájdenie titulkov ----------------
+
+    private class CalEntry(val text: String, val l: Float, val t: Float, val r: Float, val b: Float)
+
+    private var calibrating = false
+    private var calStart = 0L
+    private var calLastScan = 0L
+    private val calEntries = ArrayList<CalEntry>()
+
+    private fun startCalibration() {
+        calibrating = true
+        calStart = System.currentTimeMillis()
+        calLastScan = 0L
+        calEntries.clear()
+        Log.i(TAG, "Hľadám titulky…")
+        Engine.status("🔎 Hľadám titulky – pusti v hre scénu s rozhovorom…")
+    }
+
+    /** Každých ~0,6 s prečíta celý obraz a zapamätá si riadky, ktoré vyzerajú ako titulky. */
+    private fun calibrateStep() {
+        val g = gl ?: return
+        val updated = g.update()
+        if (updated) { lastFrameAt = System.currentTimeMillis(); statFrames++ }
+        val now = System.currentTimeMillis()
+        if (!g.hasImage || now - calLastScan < 600) return
+        calLastScan = now
+        val (px, size) = g.read(0, 0, g.width, g.height)
+        val bmp = Bitmap.createBitmap(px, size[0], size[1], Bitmap.Config.ARGB_8888)
+        val result = Tasks.await(recognizer.process(InputImage.fromBitmap(bmp, 0)), 3, TimeUnit.SECONDS)
+        val W = g.width.toFloat(); val H = g.height.toFloat()
+        for (block in result.textBlocks) for (line in block.lines) {
+            val t = line.text.trim()
+            val box = line.boundingBox ?: continue
+            if (t.count { it.isLetter() } < 4 || !looksLikeWords(t)) continue
+            val cx = box.exactCenterX() / W
+            if (kotlin.math.abs(cx - 0.5f) > 0.22f) continue           // titulky sú vycentrované
+            if (brightRatio(bmp, box) < 0.05f) continue                // svetlé písmo
+            calEntries.add(CalEntry(t, box.left / W, box.top / H, box.right / W, box.bottom / H))
+        }
+        val best = bestBand()
+        val elapsed = (now - calStart) / 1000
+        Engine.status("🔎 Hľadám titulky… $elapsed s, nájdené repliky: ${best?.second ?: 0}")
+        if ((best != null && best.second >= 5) || elapsed >= 35) finishCalibration()
+    }
+
+    /** Pás obrazu, v ktorom sa vystriedalo najviac rôznych textov (titulky sa menia, nápisy nie). */
+    private fun bestBand(): Pair<List<CalEntry>, Int>? {
+        if (calEntries.isEmpty()) return null
+        var bestList: List<CalEntry> = emptyList(); var bestScore = 0
+        for (step in 0..48) {
+            val center = 0.04f + step * 0.02f
+            val inBand = calEntries.filter { kotlin.math.abs((it.t + it.b) / 2 - center) <= 0.07f }
+            val distinct = inBand.map { e -> e.text.lowercase().filter { it.isLetter() } }.toSet().size
+            if (distinct > bestScore) { bestScore = distinct; bestList = inBand }
+        }
+        return if (bestScore == 0) null else bestList to bestScore
+    }
+
+    private fun finishCalibration() {
+        calibrating = false
+        val best = bestBand()
+        if (best == null || best.second < 2) {
+            Log.w(TAG, "Titulky sa nenašli")
+            Engine.status("Titulky sa nenašli. Zapni v hre titulky, pusti scénu s rozhovorom a skús znova.")
+            Engine.calibrationDone(false)
+            return
+        }
+        val list = best.first
+        val avgH = list.map { it.b - it.t }.average().toFloat()
+        val top = (list.minOf { it.t } - maxOf(0.03f, avgH * 1.3f)).coerceIn(0f, 0.95f)
+        val bottom = (list.maxOf { it.b } + 0.025f).coerceIn(top + 0.05f, 1f)
+        val half = (maxOf(0.5f - list.minOf { it.l }, list.maxOf { it.r } - 0.5f) + 0.05f).coerceIn(0.2f, 0.5f)
+        val p = Engine.prefs
+        p.top = (top * 100).toInt()
+        p.bottom = kotlin.math.ceil(bottom * 100).toInt().coerceAtMost(100)
+        p.left = ((0.5f - half) * 100).toInt().coerceAtLeast(0)
+        p.right = kotlin.math.ceil((0.5f + half) * 100).toInt().coerceAtMost(100)
+        Log.i(TAG, "Titulky nájdené: ${best.second} replík, oblasť ${p.top}-${p.bottom} % zhora, ${p.left}-${p.right} % zľava")
+        Engine.status("✔ Titulky nájdené (${best.second} replík) – rámček je nastavený")
+        lastSig = null; lastOcr = ""
+        Engine.calibrationDone(true)
     }
 
     /** Podiel svetlých (biele/žltkasté) pixelov v oblasti riadku. */

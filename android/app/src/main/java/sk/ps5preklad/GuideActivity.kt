@@ -120,7 +120,7 @@ class GuideActivity : Activity() {
                 "Zadaj IP adresu telefónu, vyber HDMI vstup s PS5 a stlač Uložiť a spustiť.",
                 "V telefóne zasvieti Televízor – Pripojený. Stlač Test do TV.",
                 "Stlač Spustiť preklad a počkaj na Pripojené k PS5.",
-                "V záložke Titulky nastav červený rámček na anglické titulky hry a zelený rámček (vzhľad na TV)."
+                "V záložke Titulky ťukni na Nájsť titulky automaticky (počas rozhovoru v hre) – červený rámček sa nastaví sám. Potom si nastav zelený rámček (vzhľad na TV)."
             ),
             notes = listOf("Tip: v hre zapni anglické titulky a ak sa dá, aj ich pozadie – čítajú sa spoľahlivejšie.")
         ),
