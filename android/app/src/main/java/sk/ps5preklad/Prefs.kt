@@ -126,24 +126,6 @@ class Prefs(ctx: Context) {
         get() = int("aiMode", 1)
         set(v) = setInt("aiMode", v)
 
-    // ---- Vlastný slovník: anglický výraz → môj preklad (pre aktuálny jazyk) ----
-    private fun glossaryKey() = "glossary_" + lang
-
-    fun glossary(): MutableMap<String, String> {
-        val out = linkedMapOf<String, String>()
-        try {
-            val o = org.json.JSONObject(str(glossaryKey(), "{}"))
-            for (k in o.keys()) out[k] = o.optString(k)
-        } catch (_: Exception) {}
-        return out
-    }
-
-    fun setGlossary(m: Map<String, String>) {
-        val o = org.json.JSONObject()
-        for ((k, v) in m) o.put(k, v)
-        setStr(glossaryKey(), o.toString())
-    }
-
     /** Názov hry – pomáha AI prekladu s menami a kontextom. */
     var gameName: String
         get() = str("gameName", "")

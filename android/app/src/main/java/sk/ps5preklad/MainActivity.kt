@@ -56,9 +56,6 @@ class MainActivity : Activity(), Engine.Ui {
     // Titulky
     private lateinit var previewSubs: ImageView
     private lateinit var aiState: TextView
-    private lateinit var glossaryList: LinearLayout
-    private var lastOrig = ""
-    private var lastTr = ""
 
     // Nastavenia
     private lateinit var pairState: TextView
@@ -273,7 +270,6 @@ class MainActivity : Activity(), Engine.Ui {
         k.label(live, "Preklad")
         lastSub = k.text("–", 17f, TEXT, true)
         live.addView(lastSub)
-        live.addView(k.secondaryButton("✏️  Opraviť tento preklad") { fixLast() }, k.lp(top = 10))
 
         // Adresa pre TV
         val tv = k.card(col)
@@ -330,21 +326,12 @@ class MainActivity : Activity(), Engine.Ui {
         k.label(time, "Predchádzajúci titulok nechať na dočítanie")
         k.segmented(time, listOf("Áno", "Nie"), if (prefs.stack) 0 else 1) { i -> prefs.stack = i == 0; Engine.pushConfig() }
 
-        val gl = k.card(col)
-        k.cardTitle(gl, "📖", "Môj slovník")
-        k.note(gl, "Výrazy, ktoré prekladač prekladá zle (mená, slang, miesta). Tvoj preklad sa použije vždy – offline aj s AI. Celé vety pridáš tlačidlom „Opraviť tento preklad“ na Domov.")
-        glossaryList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        gl.addView(glossaryList)
-        gl.addView(k.secondaryButton("➕  Pridať výraz") { editGlossary(null, null) }, k.lp(top = 10))
-        rebuildGlossary()
-
         val lang = k.card(col)
         k.cardTitle(lang, "🌍", "Jazyk prekladu")
         k.segmented(lang, listOf("🇨🇿  Čeština", "🇸🇰  Slovenčina"), if (prefs.lang == "sk") 1 else 0) { i ->
             prefs.lang = if (i == 1) "sk" else "cs"
             Thread { Engine.translator.prepare() }.start()
             Engine.translator.resetContext()
-            rebuildGlossary()
         }
 
         val ai = k.card(col)
@@ -571,83 +558,6 @@ class MainActivity : Activity(), Engine.Ui {
 
     // ================= Akcie =================
 
-    // ---------------- Slovník a opravy ----------------
-
-    private val speakerPrefix = Regex("^[A-Za-z][A-Za-z0-9 .'\\-]{0,23}?\\s*[:：]\\s+")
-    private val speakerPrefixAny = Regex("^[\\p{L}][\\p{L}0-9 .'\\-]{0,23}?\\s*[:：]\\s+")
-
-    private fun rebuildGlossary() {
-        if (!::glossaryList.isInitialized) return
-        glossaryList.removeAllViews()
-        val map = prefs.glossary()
-        if (map.isEmpty()) {
-            glossaryList.addView(k.text("Zatiaľ prázdny.", 13.5f, SUB), k.lp(top = 4))
-            return
-        }
-        for ((en, mine) in map) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = k.ripple(k.rounded(CARD2, 14, LINE), 14)
-                setPadding(k.dp(14), k.dp(10), k.dp(14), k.dp(10))
-                isClickable = true
-                setOnClickListener { editGlossary(en, mine) }
-            }
-            row.addView(k.text(en, 13.5f, SUB))
-            row.addView(k.text("→ $mine", 15f, TEXT, true))
-            glossaryList.addView(row, k.lp(top = 6))
-        }
-    }
-
-    private fun saveGlossary(oldKey: String?, en: String, mine: String) {
-        val m = prefs.glossary()
-        if (oldKey != null) m.remove(oldKey)
-        if (en.isNotBlank() && mine.isNotBlank()) m[en.trim()] = mine.trim()
-        prefs.setGlossary(m)
-        Engine.translator.glossaryChanged()
-        rebuildGlossary()
-    }
-
-    /** Pridanie alebo úprava výrazu v slovníku. */
-    private fun editGlossary(en: String?, mine: String?) {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(k.dp(20), k.dp(8), k.dp(20), 0) }
-        val enEdit = k.input("Anglicky (napr. dude)", en ?: "")
-        val myEdit = k.input("Môj preklad (napr. kámo)", mine ?: "")
-        box.addView(enEdit); box.addView(myEdit, k.lp(top = 8))
-        val d = android.app.AlertDialog.Builder(this)
-            .setTitle(if (en == null) "Pridať do slovníka" else "Upraviť výraz")
-            .setView(box)
-            .setPositiveButton("Uložiť") { _, _ -> saveGlossary(en, enEdit.text.toString(), myEdit.text.toString()) }
-            .setNegativeButton("Zrušiť", null)
-        if (en != null) d.setNeutralButton("Zmazať") { _, _ -> saveGlossary(en, "", "") }
-        d.show()
-    }
-
-    /** Oprava posledného prekladu – uloží sa pre celú vetu a použije sa vždy, keď sa veta zopakuje. */
-    private fun fixLast() {
-        if (lastOrig.isBlank()) {
-            Toast.makeText(this, "Zatiaľ nie je čo opraviť – počkaj na titulok z hry.", Toast.LENGTH_LONG).show()
-            return
-        }
-        val en = lastOrig.replace(speakerPrefix, "").trim()
-        val tr = lastTr.replace(speakerPrefixAny, "").trim()
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(k.dp(20), k.dp(8), k.dp(20), 0) }
-        box.addView(k.text(en, 14f, SUB))
-        val myEdit = k.input("Správny preklad", tr)
-        box.addView(myEdit, k.lp(top = 10))
-        box.addView(k.text("Chceš opraviť len jedno slovo? Pridaj ho do slovníka v záložke Titulky.", 12.5f, SUB), k.lp(top = 8))
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Opraviť preklad")
-            .setView(box)
-            .setPositiveButton("Uložiť") { _, _ ->
-                saveGlossary(null, en, myEdit.text.toString())
-                lastSub.text = myEdit.text.toString()
-                Toast.makeText(this, "Uložené – táto veta sa odteraz preloží takto.", Toast.LENGTH_LONG).show()
-            }
-            .setNeutralButton("Pridať slovo…") { _, _ -> editGlossary(null, null) }
-            .setNegativeButton("Zrušiť", null)
-            .show()
-    }
-
     private fun openGuide() = startActivity(Intent(this, GuideActivity::class.java))
 
     private fun showLog() {
@@ -740,7 +650,6 @@ class MainActivity : Activity(), Engine.Ui {
 
     override fun onSubtitle(orig: String, translated: String) {
         lastSub.text = translated
-        if (orig != "Hello! This is a subtitle test.") { lastOrig = orig; lastTr = translated }
     }
 
     override fun onPreview(bmp: Bitmap, ocr: String) {

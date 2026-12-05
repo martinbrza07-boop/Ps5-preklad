@@ -59,49 +59,17 @@ class SubTranslator(private val prefs: Prefs) {
 
     val geminiActive: Boolean get() = prefs.geminiKey.isNotEmpty() && System.currentTimeMillis() >= geminiPausedUntil
 
-    // ---------------- Vlastný slovník ----------------
-
-    private fun normLine(s: String) = s.lowercase().replace(Regex("\\s+"), " ").trim().trimEnd('.', '!', '?', '…', ',')
-
-    /** Celá veta, ktorú si používateľ opravil → jeho preklad. */
-    @Synchronized
-    fun override(text: String): String? {
-        val n = normLine(text)
-        for ((k, v) in prefs.glossary()) if (normLine(k) == n) return v
-        return null
-    }
-
-    /** Slovník po zmene: zahodiť uložené preklady, aby sa použil nový. */
-    @Synchronized
-    fun glossaryChanged() { offlineCache.clear(); aiCache.clear() }
-
-    private fun termRegex(term: String) = Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(term.trim()) + "(?![\\p{L}\\p{N}])")
-
     /** Okamžitý offline preklad. Volať mimo hlavného vlákna. */
     @Synchronized
     fun offline(text: String): String {
-        override(text)?.let { return it }
         offlineCache[text]?.let { return it }
-        // Výrazy zo slovníka nahradíme číslami, ktoré prekladač nechá tak, a po preklade vrátime môj preklad.
-        var src = text
-        val replacements = mutableListOf<String>()
-        for ((term, mine) in prefs.glossary().entries.sortedByDescending { it.key.length }) {
-            if (term.isBlank()) continue
-            val re = termRegex(term)
-            if (re.containsMatchIn(src)) {
-                val token = (73901 + replacements.size).toString()
-                replacements.add(mine)
-                src = re.replace(src, token)
-            }
-        }
         val t = try {
             prepare()
-            mlkit?.let { Tasks.await(it.translate(src), 4, TimeUnit.SECONDS) }
+            mlkit?.let { Tasks.await(it.translate(text), 4, TimeUnit.SECONDS) }
         } catch (e: Exception) {
             Log.e(TAG, "Offline preklad zlyhal", e); null
         }
-        var out = t?.trim().takeUnless { it.isNullOrEmpty() } ?: src
-        replacements.forEachIndexed { i, mine -> out = out.replace((73901 + i).toString(), mine) }
+        val out = t?.trim().takeUnless { it.isNullOrEmpty() } ?: text
         offlineCache[text] = out
         return out
     }
@@ -113,7 +81,6 @@ class SubTranslator(private val prefs: Prefs) {
 
     /** Presnejší AI preklad (Gemini). Vráti null, ak nie je dostupný. Volať mimo hlavného vlákna. */
     fun ai(text: String, speaker: String?): String? {
-        override(text)?.let { return it }
         if (!geminiActive) return null
         val k = key(text, speaker)
         synchronized(this) { aiCache[k]?.let { return it } }
@@ -171,11 +138,6 @@ class SubTranslator(private val prefs: Prefs) {
             append("fix obvious OCR errors; use correct grammatical gender of speaker and addressee from context; ")
             append("keep the tone (swearing, humor, formality).\n")
             append("Answer ONLY with JSON: {\"t\": \"<translation>\"}\n")
-            val gl = prefs.glossary().filter { (k, _) -> termRegex(k).containsMatchIn(text) }
-            if (gl.isNotEmpty()) {
-                append("Always use these translations chosen by the user:\n")
-                for ((k, v) in gl) append("- \"$k\" → \"$v\"\n")
-            }
             if (ctx.isNotEmpty()) append("\nPrevious lines for context:\n$ctx\n")
             append("\nNew line")
             if (speaker != null) append(" (spoken by $speaker)")

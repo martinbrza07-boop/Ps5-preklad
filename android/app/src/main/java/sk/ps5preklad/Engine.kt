@@ -90,7 +90,6 @@ object Engine {
             val line = if (speaker != null) m!!.groupValues[2].trim() else orig
             fun shown(t: String) = if (speaker != null) "$speaker: $t" else t
 
-            translator.override(line)?.let { send(id, shown(it), orig); return@execute }
             val cached = translator.cachedAi(line, speaker)
             if (cached != null) { send(id, shown(cached), orig); return@execute }
 
