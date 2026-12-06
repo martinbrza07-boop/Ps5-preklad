@@ -6,7 +6,7 @@
   'use strict';
 
   var PORT = 8765;
-  var TV_VERSION = '1.6.1';
+  var TV_VERSION = '1.6.2';
   var KEY = { OK: 13, BACK: 461, UP: 38, DOWN: 40, LEFT: 37, RIGHT: 39, RED: 403 };
 
   var hdmi = document.getElementById('hdmi');
@@ -273,7 +273,7 @@
     }
     origBtn.textContent = 'Anglický originál: ' + (cfg.showOrig ? 'zap.' : 'vyp.');
     var vi = document.getElementById('verInfo');
-    if (vi) vi.textContent = 'Verzia ' + TV_VERSION + ' (' + (window.PS5P_SOURCE || 'vstavaná') + ')';
+    if (vi) vi.textContent = 'Verzia ' + TV_VERSION + ' (' + (window.PS5P_SOURCE || 'vstavaná') + ') · ' + ssInfo;
   }
   function openSettings() {
     refreshSettings();
@@ -339,15 +339,30 @@
       return b;
     } catch (e) { return null; }
   }
+  var ssInfo = 'šetrič: nespustené', ssBlocked = 0, ssRetry = null;
   function blockScreenSaver() {
     var name = 'sk.ps5preklad.tv';
+    clearTimeout(ssRetry);
+    if (typeof PalmServiceBridge === 'undefined') { ssInfo = 'šetrič: nedá sa blokovať (chýba PalmServiceBridge)'; return; }
     ssBridge = lunaCall('luna://com.webos.service.tvpower/power/registerScreenSaverRequest',
       { subscribe: true, clientName: name }, function (r) {
-        if (r && r.timestamp !== undefined) {
+        if (!r || r.returnValue === false) {
+          ssInfo = 'šetrič: TV odmietla blokovanie (' + ((r && (r.errorText || r.errorCode)) || '?') + ')';
+          ssRetry = setTimeout(blockScreenSaver, 60000);
+          return;
+        }
+        if (r.timestamp !== undefined) {
           lunaCall('luna://com.webos.service.tvpower/power/responseScreenSaverRequest',
-            { clientName: name, ack: false, timestamp: r.timestamp });
+            { clientName: name, ack: false, timestamp: r.timestamp }, function (a) {
+              if (a && a.returnValue === false) ssInfo = 'šetrič: odpoveď odmietnutá (' + (a.errorText || '?') + ')';
+            });
+          ssBlocked++;
+          ssInfo = 'šetrič: zablokovaný ' + ssBlocked + '×';
+        } else if (ssBlocked === 0) {
+          ssInfo = 'šetrič: blokovanie aktívne';
         }
       });
+    if (!ssBridge) ssInfo = 'šetrič: volanie zlyhalo';
   }
 
   /* ---------- Štart ---------- */
