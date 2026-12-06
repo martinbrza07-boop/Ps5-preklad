@@ -6,7 +6,7 @@
   'use strict';
 
   var PORT = 8765;
-  var TV_VERSION = '1.6.0';
+  var TV_VERSION = '1.6.1';
   var KEY = { OK: 13, BACK: 461, UP: 38, DOWN: 40, LEFT: 37, RIGHT: 39, RED: 403 };
 
   var hdmi = document.getElementById('hdmi');
@@ -323,7 +323,35 @@
     else if (k === KEY.BACK) { if (overlayOpen()) closeOverlay(); else openSettings(); e.preventDefault(); }
   });
 
+  /* ---------- Zákaz šetriča obrazovky / úsporného režimu ----------
+   * TV sa pýta aplikácie, či môže zapnúť šetrič. Odpovedáme „nie“. */
+  var ssBridge = null, ssKeep = [];
+  function lunaCall(uri, params, cb) {
+    if (typeof PalmServiceBridge === 'undefined') return null;
+    try {
+      var b = new PalmServiceBridge();
+      b.onservicecallback = function (msg) {
+        var r; try { r = JSON.parse(msg); } catch (e) { r = {}; }
+        if (cb) cb(r);
+      };
+      b.call(uri, JSON.stringify(params || {}));
+      ssKeep.push(b); if (ssKeep.length > 20) ssKeep.splice(1, 1);
+      return b;
+    } catch (e) { return null; }
+  }
+  function blockScreenSaver() {
+    var name = 'sk.ps5preklad.tv';
+    ssBridge = lunaCall('luna://com.webos.service.tvpower/power/registerScreenSaverRequest',
+      { subscribe: true, clientName: name }, function (r) {
+        if (r && r.timestamp !== undefined) {
+          lunaCall('luna://com.webos.service.tvpower/power/responseScreenSaverRequest',
+            { clientName: name, ack: false, timestamp: r.timestamp });
+        }
+      });
+  }
+
   /* ---------- Štart ---------- */
+  blockScreenSaver();
   applyFont();
   hideSub();
   startHdmi();
