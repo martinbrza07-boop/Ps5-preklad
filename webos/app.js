@@ -6,7 +6,7 @@
   'use strict';
 
   var PORT = 8765;
-  var TV_VERSION = '1.6.2';
+  var TV_VERSION = '1.6.3';
   var KEY = { OK: 13, BACK: 461, UP: 38, DOWN: 40, LEFT: 37, RIGHT: 39, RED: 403 };
 
   var hdmi = document.getElementById('hdmi');
@@ -273,7 +273,7 @@
     }
     origBtn.textContent = 'Anglický originál: ' + (cfg.showOrig ? 'zap.' : 'vyp.');
     var vi = document.getElementById('verInfo');
-    if (vi) vi.textContent = 'Verzia ' + TV_VERSION + ' (' + (window.PS5P_SOURCE || 'vstavaná') + ') · ' + ssInfo;
+    if (vi) vi.textContent = 'Verzia ' + TV_VERSION + ' (' + (window.PS5P_SOURCE || 'vstavaná') + ')';
   }
   function openSettings() {
     refreshSettings();
@@ -323,50 +323,7 @@
     else if (k === KEY.BACK) { if (overlayOpen()) closeOverlay(); else openSettings(); e.preventDefault(); }
   });
 
-  /* ---------- Zákaz šetriča obrazovky / úsporného režimu ----------
-   * TV sa pýta aplikácie, či môže zapnúť šetrič. Odpovedáme „nie“. */
-  var ssBridge = null, ssKeep = [];
-  function lunaCall(uri, params, cb) {
-    if (typeof PalmServiceBridge === 'undefined') return null;
-    try {
-      var b = new PalmServiceBridge();
-      b.onservicecallback = function (msg) {
-        var r; try { r = JSON.parse(msg); } catch (e) { r = {}; }
-        if (cb) cb(r);
-      };
-      b.call(uri, JSON.stringify(params || {}));
-      ssKeep.push(b); if (ssKeep.length > 20) ssKeep.splice(1, 1);
-      return b;
-    } catch (e) { return null; }
-  }
-  var ssInfo = 'šetrič: nespustené', ssBlocked = 0, ssRetry = null;
-  function blockScreenSaver() {
-    var name = 'sk.ps5preklad.tv';
-    clearTimeout(ssRetry);
-    if (typeof PalmServiceBridge === 'undefined') { ssInfo = 'šetrič: nedá sa blokovať (chýba PalmServiceBridge)'; return; }
-    ssBridge = lunaCall('luna://com.webos.service.tvpower/power/registerScreenSaverRequest',
-      { subscribe: true, clientName: name }, function (r) {
-        if (!r || r.returnValue === false) {
-          ssInfo = 'šetrič: TV odmietla blokovanie (' + ((r && (r.errorText || r.errorCode)) || '?') + ')';
-          ssRetry = setTimeout(blockScreenSaver, 60000);
-          return;
-        }
-        if (r.timestamp !== undefined) {
-          lunaCall('luna://com.webos.service.tvpower/power/responseScreenSaverRequest',
-            { clientName: name, ack: false, timestamp: r.timestamp }, function (a) {
-              if (a && a.returnValue === false) ssInfo = 'šetrič: odpoveď odmietnutá (' + (a.errorText || '?') + ')';
-            });
-          ssBlocked++;
-          ssInfo = 'šetrič: zablokovaný ' + ssBlocked + '×';
-        } else if (ssBlocked === 0) {
-          ssInfo = 'šetrič: blokovanie aktívne';
-        }
-      });
-    if (!ssBridge) ssInfo = 'šetrič: volanie zlyhalo';
-  }
-
   /* ---------- Štart ---------- */
-  blockScreenSaver();
   applyFont();
   hideSub();
   startHdmi();
