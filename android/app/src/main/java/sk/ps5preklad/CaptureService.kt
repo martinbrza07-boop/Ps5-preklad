@@ -574,6 +574,8 @@ class CaptureService : Service() {
             if (text.length > c.length) candidate = text
         } else {
             candidate = text; candCount = 1
+            // Celá veta (končí interpunkciou) → AI preklad môže začať už teraz, kým sa titulok potvrdí.
+            if (text.length >= 8 && text.trimEnd().last() in ".!?…\"" && looksLikeWords(text)) Engine.prefetch(text)
         }
         if (candCount != 2) return
         val best = candidate ?: text
