@@ -6,7 +6,7 @@
   'use strict';
 
   var PORT = 8765;
-  var TV_VERSION = '1.6.3';
+  var TV_VERSION = '1.6.4';
   var KEY = { OK: 13, BACK: 461, UP: 38, DOWN: 40, LEFT: 37, RIGHT: 39, RED: 403 };
 
   var hdmi = document.getElementById('hdmi');
@@ -273,7 +273,7 @@
     }
     origBtn.textContent = 'Anglický originál: ' + (cfg.showOrig ? 'zap.' : 'vyp.');
     var vi = document.getElementById('verInfo');
-    if (vi) vi.textContent = 'Verzia ' + TV_VERSION + ' (' + (window.PS5P_SOURCE || 'vstavaná') + ')';
+    if (vi) vi.textContent = 'Verzia ' + TV_VERSION + ' (' + (window.PS5P_SOURCE || 'vstavaná') + ') · ' + ssInfo + (hdmiRestarts ? ' · HDMI obnovené ' + hdmiRestarts + '×' : '');
   }
   function openSettings() {
     refreshSettings();
@@ -323,7 +323,60 @@
     else if (k === KEY.BACK) { if (overlayOpen()) closeOverlay(); else openSettings(); e.preventDefault(); }
   });
 
+  /* ---------- Šetrič obrazovky ----------
+   * LG nezapína šetrič, kým beží video na celej obrazovke. Obraz z HDMI sa ale
+   * môže zastaviť (zmena rozlíšenia/HDR na PS5, krátky výpadok signálu) a TV
+   * potom aplikáciu považuje za nečinnú. Preto ho strážime a hneď znova spúšťame.
+   * Navyše skúsime TV priamo požiadať, aby šetrič nezapínala. */
+  var ssInfo = 'šetrič: –', ssKeep = [], hdmiRestarts = 0;
+  function lunaCall(uri, params, cb) {
+    if (typeof PalmServiceBridge === 'undefined') return null;
+    try {
+      var b = new PalmServiceBridge();
+      b.onservicecallback = function (msg) {
+        var r; try { r = JSON.parse(msg); } catch (e) { r = {}; }
+        if (cb) cb(r);
+      };
+      b.call(uri, JSON.stringify(params || {}));
+      ssKeep.push(b); if (ssKeep.length > 20) ssKeep.splice(1, 1);
+      return b;
+    } catch (e) { return null; }
+  }
+  function blockScreenSaver() {
+    var name = 'sk.ps5preklad.tv';
+    var b = lunaCall('luna://com.webos.service.tvpower/power/registerScreenSaverRequest',
+      { subscribe: true, clientName: name }, function (r) {
+        if (!r || r.returnValue === false) {
+          ssInfo = 'šetrič: TV nedovolila (' + ((r && (r.errorText || r.errorCode)) || '?') + ')';
+          return;
+        }
+        if (r.timestamp !== undefined) {
+          lunaCall('luna://com.webos.service.tvpower/power/responseScreenSaverRequest',
+            { clientName: name, ack: false, timestamp: r.timestamp });
+          ssInfo = 'šetrič: odmietnutý';
+        } else {
+          ssInfo = 'šetrič: strážený';
+        }
+      });
+    if (!b) ssInfo = 'šetrič: nedostupné';
+  }
+  function hdmiWatch() {
+    var bad = hdmi.paused || hdmi.ended || hdmi.error || hdmi.readyState === 0;
+    if (bad) { hdmiRestarts++; startHdmi(); }
+  }
+  var restartTimer = null;
+  function restartSoon() {
+    clearTimeout(restartTimer);
+    restartTimer = setTimeout(hdmiWatch, 1500);
+  }
+  ['ended', 'error', 'stalled', 'emptied', 'pause', 'abort'].forEach(function (ev) {
+    hdmi.addEventListener(ev, restartSoon);
+  });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) restartSoon(); });
+  setInterval(hdmiWatch, 5000);
+
   /* ---------- Štart ---------- */
+  blockScreenSaver();
   applyFont();
   hideSub();
   startHdmi();
