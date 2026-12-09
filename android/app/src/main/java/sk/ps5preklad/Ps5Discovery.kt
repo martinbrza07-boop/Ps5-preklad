@@ -50,6 +50,49 @@ object Ps5Discovery {
         return result.values.toList()
     }
 
+    /** Opýta sa priamo jednej adresy. null = PS5 na tejto adrese neodpovedá. */
+    fun probe(host: String, timeoutMs: Int = 1500): Found? {
+        DatagramSocket().use { sock ->
+            sock.soTimeout = 500
+            val data = QUERY.toByteArray()
+            val buf = ByteArray(2048)
+            val end = System.currentTimeMillis() + timeoutMs
+            while (System.currentTimeMillis() < end) {
+                try { sock.send(DatagramPacket(data, data.size, InetAddress.getByName(host), PORT)) } catch (_: Exception) { return null }
+                try {
+                    val p = DatagramPacket(buf, buf.size)
+                    sock.receive(p)
+                    val text = String(p.data, 0, p.length)
+                    val name = text.lines().firstOrNull { it.startsWith("host-name:") }?.substringAfter(':')?.trim() ?: "PS5"
+                    return Found(host, name, text.startsWith("HTTP/1.1 200"))
+                } catch (_: SocketTimeoutException) {
+                } catch (_: Exception) { return null }
+            }
+        }
+        return null
+    }
+
+    /** Prebudí PS5 z pokojového režimu (ako oficiálna Remote Play aplikácia). */
+    fun wakeup(host: String, registKeyHex: String): Boolean {
+        return try {
+            val raw = registKeyHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            val ascii = String(raw.takeWhile { it != 0.toByte() }.toByteArray(), Charsets.US_ASCII)
+            val credential = java.lang.Long.parseUnsignedLong(ascii, 16)
+            val msg = "WAKEUP * HTTP/1.1\n" +
+                "client-type:vr\n" +
+                "auth-type:R\n" +
+                "model:w\n" +
+                "app-type:r\n" +
+                "user-credential:${java.lang.Long.toUnsignedString(credential)}\n" +
+                "device-discovery-protocol-version:00030010\n"
+            DatagramSocket().use { sock ->
+                val d = msg.toByteArray()
+                sock.send(DatagramPacket(d, d.size, InetAddress.getByName(host), PORT))
+            }
+            true
+        } catch (_: Exception) { false }
+    }
+
     private fun subnetBroadcast(): List<String> {
         val ip = localIpAddress() ?: return emptyList()
         val parts = ip.split(".")

@@ -178,7 +178,47 @@ class CaptureService : Service() {
         }
     }
 
+    private var sessionStartedAt = 0L
+
+    /** Pred pripojením overí, či PS5 odpovedá; spiacu prebudí, pri zmenenej IP ju nájde znova. */
     private fun connect() {
+        if (!running || session != 0L) return
+        val p = Engine.prefs
+        gl ?: return
+        Thread {
+            val st = try { Ps5Discovery.probe(p.ps5Host) } catch (_: Exception) { null }
+            handler?.post {
+                if (!running || session != 0L) return@post
+                when {
+                    st == null -> {
+                        Log.w(TAG, "PS5 neodpovedá na ${p.ps5Host}, hľadám ju v sieti")
+                        Engine.status("PS5 neodpovedá na ${p.ps5Host} – hľadám ju v sieti…")
+                        Thread {
+                            val found = try { Ps5Discovery.search(3000) } catch (_: Exception) { emptyList() }
+                            val ps5 = found.firstOrNull { it.name == p.ps5Name } ?: found.singleOrNull()
+                            handler?.post {
+                                if (ps5 != null && ps5.ip != p.ps5Host) {
+                                    Log.i(TAG, "PS5 má novú adresu ${ps5.ip}")
+                                    p.ps5Host = ps5.ip
+                                }
+                                // aj keď sa nenašla, skúsime reláciu priamo (UDP vyhľadávanie môže router blokovať)
+                                startSession()
+                            }
+                        }.start()
+                    }
+                    !st.awake -> {
+                        Log.i(TAG, "PS5 je v pokojovom režime – prebúdzam")
+                        Engine.status("PS5 je v pokojovom režime – prebúdzam ju…")
+                        Thread { Ps5Discovery.wakeup(p.ps5Host, p.registKey) }.start()
+                        handler?.postDelayed({ connect() }, 12000)
+                    }
+                    else -> startSession()
+                }
+            }
+        }.start()
+    }
+
+    private fun startSession() {
         if (!running || session != 0L) return
         val p = Engine.prefs
         val g = gl ?: return
@@ -188,6 +228,7 @@ class CaptureService : Service() {
         lastFrameAt = 0L
         seenFrames = 0
         statBaseFrames = 0
+        sessionStartedAt = System.currentTimeMillis()
         val handle = try {
             ChiakiNative.sessionStart(p.ps5Host, p.registKey, p.morning, p.resolution, g.surface, listener)
         } catch (e: Throwable) {
@@ -256,6 +297,15 @@ class CaptureService : Service() {
         stats()
         val g = gl ?: return
         val now = System.currentTimeMillis()
+        // Pripájanie visí (PS5 neodpovedá na reláciu) → zrušiť a skúsiť znova.
+        if (session != 0L && connectedAt == 0L && sessionStartedAt != 0L && now - sessionStartedAt > 20000) {
+            Log.w(TAG, "Pripájanie trvá ${(now - sessionStartedAt) / 1000} s – skúšam znova")
+            sessionStartedAt = 0L
+            closeSession()
+            Engine.status("PS5 neodpovedá na pripojenie – skúšam znova…")
+            handler?.postDelayed({ connect() }, 2000)
+            return
+        }
         if (g.frames != seenFrames) { seenFrames = g.frames; lastFrameAt = now }
         // Dekodér sa zasekol po poškodených snímkach → reštart len dekodéra (rýchle, spojenie ostáva).
         if (session != 0L && connectedAt != 0L && lastFrameAt != 0L && now - lastFrameAt > 2500 && now - lastDecoderReset > 4000) {
