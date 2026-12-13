@@ -60,6 +60,16 @@ class Prefs(ctx: Context) {
         get() = int("autoScreen", 0) == 1
         set(v) = setInt("autoScreen", if (v) 1 else 0)
 
+    /** Udržiavať LG TV bez šetriča (cez sieťové ovládanie LG). */
+    var tvKeepAwake: Boolean
+        get() = int("tvKeepAwake", 1) == 1
+        set(v) = setInt("tvKeepAwake", if (v) 1 else 0)
+
+    /** Kľúč od TV po spárovaní sieťového ovládania. */
+    var tvClientKey: String
+        get() = str("tvClientKey", "")
+        set(v) = setStr("tvClientKey", v)
+
     /** Zobraziť pod prekladom aj anglický originál. */
     var showOrig: Boolean
         get() = int("showOrig", 0) == 1

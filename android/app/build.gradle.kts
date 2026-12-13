@@ -11,8 +11,8 @@ android {
         applicationId = "sk.ps5preklad"
         minSdk = 29
         targetSdk = 34
-        versionCode = 39
-        versionName = "1.11.0"
+        versionCode = 40
+        versionName = "1.12.0"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -62,4 +62,5 @@ android {
 dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }

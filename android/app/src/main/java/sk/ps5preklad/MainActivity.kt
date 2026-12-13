@@ -286,6 +286,12 @@ class MainActivity : Activity(), Engine.Ui {
         tv.addView(tvAddress, k.lp(top = 2))
         k.note(tv, "Zadaj ju v TV aplikácii PS5 Preklad (tlačidlo Späť → nastavenia). Na ovládači TV: OK = preložiť celú obrazovku.")
         tv.addView(k.secondaryButton("📖  Návod") { openGuide() }, k.lp(top = 8))
+        k.label(tv, "Zabrániť šetriču obrazovky na TV")
+        k.segmented(tv, listOf("Zapnuté", "Vypnuté"), if (prefs.tvKeepAwake) 0 else 1) { i ->
+            prefs.tvKeepAwake = i == 0
+            if (i == 1) TvRemote.stop()
+        }
+        k.note(tv, "Telefón raz za 1,5 min „stlačí“ na TV neškodné žlté tlačidlo, aby TV nezapla šetrič. Prvýkrát sa na TV objaví otázka – potvrď ju ovládačom.")
     }
 
     // ================= Titulky =================

@@ -35,6 +35,8 @@ class SubtitleServer(private val assets: android.content.res.AssetManager) {
     var onClientsChanged: ((Int) -> Unit)? = null
 
     val clientCount: Int get() = clients.size
+    /** IP adresa pripojenej TV (prvý klient). */
+    val clientIp: String? get() = clients.firstOrNull()?.socket?.inetAddress?.hostAddress
 
     fun start() {
         if (serverSocket != null) return

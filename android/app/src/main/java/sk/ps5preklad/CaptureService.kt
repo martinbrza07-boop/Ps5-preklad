@@ -179,6 +179,7 @@ class CaptureService : Service() {
     }
 
     private var sessionStartedAt = 0L
+    private var tvTickAt = 0L
 
     /** Pred pripojením overí, či PS5 odpovedá; spiacu prebudí, pri zmenenej IP ju nájde znova. */
     private fun connect() {
@@ -263,6 +264,11 @@ class CaptureService : Service() {
                 try { autoScreen() } catch (e: Exception) { Log.e(TAG, "Auto preklad zlyhal", e) }
             }
             watchdog()
+            val now = System.currentTimeMillis()
+            if (now - tvTickAt > 2000) {
+                tvTickAt = now
+                try { TvRemote.tick(Engine.server.clientIp) } catch (e: Exception) { Log.e(TAG, "TvRemote", e) }
+            }
             handler?.postDelayed(this, INTERVAL_MS)
         }
     }
@@ -636,7 +642,7 @@ class CaptureService : Service() {
         val t = thread
         if (hd != null && t != null) {
             hd.removeCallbacksAndMessages(null)
-            hd.post { closeSession(); gl?.release(); gl = null }
+            hd.post { closeSession(); gl?.release(); gl = null; TvRemote.stop() }
             t.quitSafely()
         }
         try { wakeLock?.release() } catch (_: Exception) {}
