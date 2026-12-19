@@ -7,6 +7,7 @@ class Prefs(ctx: Context) {
     companion object {
         /** Rýchly a lacný model s vyšším bezplatným limitom. */
         const val DEFAULT_MODEL = "gemini-flash-lite-latest"
+        const val PRECISE_MODEL = "gemini-flash-latest"
     }
 
     private val p = ctx.getSharedPreferences("nastavenia", Context.MODE_PRIVATE)

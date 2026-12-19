@@ -96,7 +96,7 @@ class SubTranslator(private val prefs: Prefs) {
         synchronized(this) {
             aiCache[k] = result
             history.addLast((if (speaker != null) "$speaker: $text" else text) to result)
-            while (history.size > 10) history.removeFirst()
+            while (history.size > 16) history.removeFirst()
         }
         return result
     }
@@ -133,7 +133,10 @@ class SubTranslator(private val prefs: Prefs) {
         }
         val prompt = buildString {
             append("You translate English video game subtitles into natural $langName for on-screen subtitles.\n")
-            if (game.isNotEmpty()) append("The game is \"$game\". Keep character, place and item names as in the game.\n")
+            if (game.isNotEmpty()) {
+                append("The game is \"$game\". Keep character, place and item names as in the game. ")
+                append("Use what you know about this game's story and characters (their gender, relationships, way of speaking).\n")
+            }
             append("Rules: translate meaning, not word by word; keep it concise so it can be read quickly; ")
             append("fix obvious OCR errors; use correct grammatical gender of speaker and addressee from context; ")
             append("keep the tone (swearing, humor, formality). ")

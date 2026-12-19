@@ -362,11 +362,19 @@ class MainActivity : Activity(), Engine.Ui {
         k.label(ai, "Kedy ukázať titulok")
         k.segmented(ai, listOf("Počkať na AI", "Hneď + vylepšiť"), if (prefs.aiMode == 1) 0 else 1) { i -> prefs.aiMode = if (i == 0) 1 else 0 }
         k.note(ai, "Počkať na AI: titulok sa ukáže raz, asi o pol sekundy neskôr. Hneď + vylepšiť: ukáže sa okamžite a o chvíľu sa nahradí presnejším prekladom.")
+        k.label(ai, "Kvalita prekladu")
+        val model = k.input("Model (predvolený ${Prefs.DEFAULT_MODEL})", prefs.geminiModel)
+        val precise = prefs.geminiModel == Prefs.PRECISE_MODEL
+        k.segmented(ai, listOf("Rýchly", "Presný"), if (precise) 1 else 0) { i ->
+            prefs.geminiModel = if (i == 1) Prefs.PRECISE_MODEL else Prefs.DEFAULT_MODEL
+            model.setText(prefs.geminiModel)
+            Engine.translator.resetContext()
+        }
+        k.note(ai, "Rýchly: titulok do ~1 s. Presný: väčší model, prirodzenejšie vety a lepšie súvislosti, ale titulok príde asi o 1–2 s neskôr a bezplatný limit sa minie skôr.")
         val game = k.input("Názov hry (napr. The Last of Us)", prefs.gameName)
         ai.addView(game, k.lp(top = 6))
         val key = k.input("Gemini API kľúč", prefs.geminiKey, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         ai.addView(key, k.lp(top = 8))
-        val model = k.input("Model (predvolený ${Prefs.DEFAULT_MODEL})", prefs.geminiModel)
         ai.addView(model, k.lp(top = 8))
         ai.addView(k.secondaryButton("💾  Uložiť") {
             prefs.gameName = game.text.toString()

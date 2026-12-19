@@ -138,7 +138,8 @@ object Engine {
                 // Počkať na AI: titulok sa ukáže raz, bez preskakovania. Ak AI neodpovie včas, použije sa offline.
                 val future = early ?: aiFuture(line, speaker)
                 // limit sa počíta od objavenia titulku, nie od chvíle, keď naň prišiel rad
-                val left = (2500 - (System.currentTimeMillis() - t0)).coerceAtLeast(600)
+                val limit = if (prefs.geminiModel.contains("lite")) 2500 else 4000
+                val left = (limit - (System.currentTimeMillis() - t0)).coerceAtLeast(600)
                 val better = try { future.get(left, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: Exception) { null }
                 android.util.Log.i("Engine", "AI preklad ${if (better != null) "za ${System.currentTimeMillis() - t0} ms" else "neprišiel včas – offline"}")
                 send(id, shown(better ?: translator.offline(line)), orig)

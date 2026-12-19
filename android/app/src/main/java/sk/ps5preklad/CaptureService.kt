@@ -517,8 +517,20 @@ class CaptureService : Service() {
                 true
             }
             .map { it.text.trim() }
-        return lines.joinToString(" ")
+        // slovo rozdelené na konci riadku ("some-" + "thing") spojiť späť
+        val joined = StringBuilder()
+        for (l in lines) {
+            if (joined.length > 1 && joined.endsWith("-") && joined[joined.length - 2].isLowerCase() && l.firstOrNull()?.isLowerCase() == true) {
+                joined.setLength(joined.length - 1); joined.append(l)
+            } else {
+                if (joined.isNotEmpty()) joined.append(' ')
+                joined.append(l)
+            }
+        }
+        return joined.toString()
             .replace(Regex("\\s+"), " ")
+            // typické chyby OCR: zvislá čiara / "l" namiesto zámena "I"
+            .replace(Regex("(^|\\s)[|l](\\s|'m|'ll|'ve|'d)"), "$1I$2")
             .replace(" | ", " I ")
             .replace(Regex("^\\| "), "I ")
             .trim()
