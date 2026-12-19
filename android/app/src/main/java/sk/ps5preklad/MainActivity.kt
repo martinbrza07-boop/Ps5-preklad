@@ -362,24 +362,21 @@ class MainActivity : Activity(), Engine.Ui {
         k.label(ai, "Kedy ukázať titulok")
         k.segmented(ai, listOf("Počkať na AI", "Hneď + vylepšiť"), if (prefs.aiMode == 1) 0 else 1) { i -> prefs.aiMode = if (i == 0) 1 else 0 }
         k.note(ai, "Počkať na AI: titulok sa ukáže raz, asi o pol sekundy neskôr. Hneď + vylepšiť: ukáže sa okamžite a o chvíľu sa nahradí presnejším prekladom.")
-        k.label(ai, "Kvalita prekladu")
         val model = k.input("Model (predvolený ${Prefs.DEFAULT_MODEL})", prefs.geminiModel)
-        val precise = prefs.geminiModel == Prefs.PRECISE_MODEL
-        k.segmented(ai, listOf("Rýchly", "Presný"), if (precise) 1 else 0) { i ->
-            prefs.geminiModel = if (i == 1) Prefs.PRECISE_MODEL else Prefs.DEFAULT_MODEL
-            model.setText(prefs.geminiModel)
-            Engine.translator.resetContext()
-        }
-        k.note(ai, "Rýchly: titulok do ~1 s. Presný: väčší model, prirodzenejšie vety a lepšie súvislosti, ale titulok príde asi o 1–2 s neskôr a bezplatný limit sa minie skôr.")
         val game = k.input("Názov hry (napr. The Last of Us)", prefs.gameName)
         ai.addView(game, k.lp(top = 6))
         val key = k.input("Gemini API kľúč", prefs.geminiKey, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         ai.addView(key, k.lp(top = 8))
         ai.addView(model, k.lp(top = 8))
+        k.label(ai, "Záložný prekladač DeepL")
+        k.note(ai, "Keď sa minie bezplatný limit Gemini, titulky sa automaticky prekladajú cez DeepL. Keď sa Gemini obnoví, prepne sa späť. Bezplatný kľúč (500 000 znakov mesačne, asi 14 hodín hrania): deepl.com/pro-api → DeepL API Free.")
+        val dkey = k.input("DeepL API kľúč (končí na :fx)", prefs.deeplKey, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        ai.addView(dkey, k.lp(top = 6))
         ai.addView(k.secondaryButton("💾  Uložiť") {
             prefs.gameName = game.text.toString()
             prefs.geminiKey = key.text.toString()
             prefs.geminiModel = model.text.toString()
+            prefs.deeplKey = dkey.text.toString()
             Engine.translator.resetContext()
             refresh()
             Toast.makeText(this, "Uložené", Toast.LENGTH_SHORT).show()
@@ -548,8 +545,13 @@ class MainActivity : Activity(), Engine.Ui {
         tile(tilePs5, when { running && connected -> "Pripojené"; running -> "Pripája sa"; prefs.paired -> "Spárované"; else -> "Nespárované" },
             when { running && connected -> GREEN; running -> AMBER; prefs.paired -> SUB; else -> AMBER })
         tile(tileTv, if (clients > 0) "Pripojený" else "Čaká", if (clients > 0) GREEN else SUB)
-        val ai = Engine.translator.geminiActive
-        tile(tileAi, if (ai) "AI" else "Offline", if (ai) Kit.PURPLE else ACCENT2)
+        val tr = Engine.translator
+        val aiName = when {
+            tr.geminiActive -> "Gemini"
+            tr.deeplActive -> "DeepL"
+            else -> "Offline"
+        }
+        tile(tileAi, aiName, if (aiName == "Offline") ACCENT2 else Kit.PURPLE)
 
         pairBanner.visibility = if (prefs.paired) View.GONE else View.VISIBLE
 
@@ -563,7 +565,12 @@ class MainActivity : Activity(), Engine.Ui {
             pairToggle.visibility = if (prefs.paired) View.VISIBLE else View.GONE
         }
         if (::aiState.isInitialized) {
-            if (prefs.geminiKey.isNotEmpty()) k.setPill(aiState, "Zapnuté", GREEN) else k.setPill(aiState, "Vypnuté", SUB)
+            when {
+                prefs.geminiKey.isNotEmpty() && prefs.deeplKey.isNotEmpty() -> k.setPill(aiState, "Gemini + DeepL", GREEN)
+                prefs.geminiKey.isNotEmpty() -> k.setPill(aiState, "Zapnuté", GREEN)
+                prefs.deeplKey.isNotEmpty() -> k.setPill(aiState, "Len DeepL", GREEN)
+                else -> k.setPill(aiState, "Vypnuté", SUB)
+            }
         }
     }
 

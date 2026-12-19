@@ -58,6 +58,23 @@ class SubTranslator(private val prefs: Prefs) {
     }
 
     val geminiActive: Boolean get() = prefs.geminiKey.isNotEmpty() && System.currentTimeMillis() >= geminiPausedUntil
+    private var deeplPausedUntil = 0L
+    val deeplActive: Boolean get() = prefs.deeplKey.isNotEmpty() && System.currentTimeMillis() >= deeplPausedUntil
+    /** Je k dispozícii nejaký online preklad (Gemini alebo záložný DeepL)? */
+    val aiActive: Boolean get() = geminiActive || deeplActive
+    /** Kto práve prekladá – pre stav v aplikácii. */
+    @Volatile var lastEngine = ""
+        private set
+    private var onDeepl = false
+
+    private fun noteEngine(name: String) {
+        lastEngine = name
+        val nowDeepl = name == "DeepL"
+        if (nowDeepl != onDeepl) {
+            onDeepl = nowDeepl
+            Engine.status(if (nowDeepl) "Limit Gemini je vyčerpaný – prekladám cez DeepL." else "Gemini je znova k dispozícii – prekladám cez Gemini.")
+        }
+    }
 
     /** Okamžitý offline preklad. Volať mimo hlavného vlákna. */
     @Synchronized
@@ -79,20 +96,29 @@ class SubTranslator(private val prefs: Prefs) {
     @Synchronized
     fun cachedAi(text: String, speaker: String?): String? = aiCache[key(text, speaker)]
 
-    /** Presnejší AI preklad (Gemini). Vráti null, ak nie je dostupný. Volať mimo hlavného vlákna. */
+    /** Online preklad: Gemini, a keď nejde (limit), záložný DeepL. Null, ak nie je dostupný ani jeden. */
     fun ai(text: String, speaker: String?): String? {
-        if (!geminiActive) return null
+        if (!aiActive) return null
         val k = key(text, speaker)
         synchronized(this) { aiCache[k]?.let { return it } }
-        val result = try {
-            gemini(text, speaker)
-        } catch (e: Exception) {
-            val msg = e.message ?: ""
-            Log.w(TAG, "Gemini zlyhal: $msg")
-            geminiPausedUntil = System.currentTimeMillis() + if (msg.contains("429")) 60_000 else 20_000
-            if (msg.contains("429")) Engine.status("Bezplatný limit Gemini je na chvíľu vyčerpaný – prekladám offline.")
-            null
-        }?.takeIf { it.isNotBlank() } ?: return null
+        var result: String? = null
+        if (geminiActive) {
+            result = try {
+                gemini(text, speaker)
+            } catch (e: Exception) {
+                val msg = e.message ?: ""
+                Log.w(TAG, "Gemini zlyhal: $msg")
+                geminiPausedUntil = System.currentTimeMillis() + if (msg.contains("429")) 60_000 else 20_000
+                if (msg.contains("429") && !deeplActive) Engine.status("Bezplatný limit Gemini je na chvíľu vyčerpaný – prekladám offline.")
+                null
+            }?.takeIf { it.isNotBlank() }
+            if (result != null) noteEngine("Gemini")
+        }
+        if (result == null && deeplActive) {
+            result = deepl(listOf(text), contextLines())?.firstOrNull()?.takeIf { it.isNotBlank() }
+            if (result != null) noteEngine("DeepL")
+        }
+        if (result == null) return null
         synchronized(this) {
             aiCache[k] = result
             history.addLast((if (speaker != null) "$speaker: $text" else text) to result)
@@ -101,9 +127,57 @@ class SubTranslator(private val prefs: Prefs) {
         return result
     }
 
-    /** Preloží viac textov naraz (celá obrazovka) – AI vidí súvislosti. Null, ak AI nie je dostupná. */
+    /** Preloží viac textov naraz (celá obrazovka). Gemini, inak DeepL; null, ak nejde ani jedno. */
     fun aiBatch(texts: List<String>): List<String>? {
-        if (!geminiActive || texts.isEmpty()) return null
+        if (texts.isEmpty()) return null
+        if (geminiActive) geminiBatch(texts)?.let { noteEngine("Gemini"); return it }
+        if (deeplActive) deepl(texts, null)?.let { noteEngine("DeepL"); return it }
+        return null
+    }
+
+    private fun contextLines(): String = synchronized(this) { history.toList().takeLast(6).joinToString("\n") { it.first } }
+
+    /** DeepL API (bezplatný kľúč končí na :fx). */
+    private fun deepl(texts: List<String>, context: String?): List<String>? {
+        val key = prefs.deeplKey
+        val host = if (key.endsWith(":fx")) "api-free.deepl.com" else "api.deepl.com"
+        return try {
+            val body = JSONObject()
+                .put("text", JSONArray(texts))
+                .put("source_lang", "EN")
+                .put("target_lang", if (prefs.lang == "sk") "SK" else "CS")
+            if (!context.isNullOrBlank()) body.put("context", context)
+            val con = URL("https://$host/v2/translate").openConnection() as HttpURLConnection
+            con.connectTimeout = 3000
+            con.readTimeout = 6000
+            con.requestMethod = "POST"
+            con.doOutput = true
+            con.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            con.setRequestProperty("Authorization", "DeepL-Auth-Key $key")
+            con.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val code = con.responseCode
+            if (code != 200) {
+                val err = con.errorStream?.bufferedReader()?.readText()?.take(200)
+                Log.w(TAG, "DeepL HTTP $code: $err")
+                deeplPausedUntil = System.currentTimeMillis() + when (code) {
+                    456 -> { Engine.status("Mesačný limit DeepL je vyčerpaný – prekladám offline."); 3_600_000L }
+                    403 -> { Engine.status("DeepL kľúč nie je platný – skontroluj ho v Nastaveniach."); 600_000L }
+                    429 -> 15_000L
+                    else -> 20_000L
+                }
+                return null
+            }
+            val arr = JSONObject(con.inputStream.bufferedReader(Charsets.UTF_8).readText()).getJSONArray("translations")
+            val out = (0 until arr.length()).map { arr.getJSONObject(it).optString("text").trim() }
+            if (out.size == texts.size) out else null
+        } catch (e: Exception) {
+            Log.w(TAG, "DeepL zlyhal: ${e.message}")
+            deeplPausedUntil = System.currentTimeMillis() + 20_000
+            null
+        }
+    }
+
+    private fun geminiBatch(texts: List<String>): List<String>? {
         val langName = if (prefs.lang == "sk") "Slovak" else "Czech"
         val prompt = buildString {
             append("These are text blocks read by OCR from one video game screen (for example a phone screen, letter, note or menu")

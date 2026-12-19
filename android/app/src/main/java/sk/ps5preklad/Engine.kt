@@ -46,7 +46,7 @@ object Engine {
 
     /** Titulok sa práve objavil (ešte nepotvrdený) – AI preklad sa môže rozbehnúť vopred. */
     fun prefetch(orig: String) {
-        if (!translator.geminiActive || prefs.aiMode != 1) return
+        if (!translator.aiActive || prefs.aiMode != 1) return
         val (speaker, line) = splitSpeaker(orig)
         if (translator.cachedAi(line, speaker) != null) return
         aiFuture(line, speaker)
@@ -111,7 +111,7 @@ object Engine {
     fun publish(orig: String, replace: Boolean = false) {
         val t0 = System.currentTimeMillis()
         // AI preklad sa rozbehne hneď – nečaká, kým sa v rade dokončí predošlý titulok.
-        val early = if (translator.geminiActive && prefs.aiMode == 1) {
+        val early = if (translator.aiActive && prefs.aiMode == 1) {
             val (sp, ln) = splitSpeaker(orig)
             if (translator.cachedAi(ln, sp) == null) aiFuture(ln, sp) else null
         } else null
@@ -127,7 +127,7 @@ object Engine {
             val cached = translator.cachedAi(line, speaker)
             if (cached != null) { send(id, shown(cached), orig); return@execute }
 
-            if (!translator.geminiActive) {
+            if (!translator.aiActive) {
                 val off = translator.offline(line)
                 // Prekladač text nepoznal (vrátil ho nezmenený) → pravdepodobne nejde o vetu, nezobrazíme.
                 if (line.length > 8 && off.equals(line, ignoreCase = true)) return@execute
@@ -138,7 +138,7 @@ object Engine {
                 // Počkať na AI: titulok sa ukáže raz, bez preskakovania. Ak AI neodpovie včas, použije sa offline.
                 val future = early ?: aiFuture(line, speaker)
                 // limit sa počíta od objavenia titulku, nie od chvíle, keď naň prišiel rad
-                val limit = if (prefs.geminiModel.contains("lite")) 2500 else 4000
+                val limit = 2500
                 val left = (limit - (System.currentTimeMillis() - t0)).coerceAtLeast(600)
                 val better = try { future.get(left, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: Exception) { null }
                 android.util.Log.i("Engine", "AI preklad ${if (better != null) "za ${System.currentTimeMillis() - t0} ms" else "neprišiel včas – offline"}")

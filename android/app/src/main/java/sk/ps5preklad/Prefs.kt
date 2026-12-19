@@ -71,6 +71,11 @@ class Prefs(ctx: Context) {
         get() = str("tvClientKey", "")
         set(v) = setStr("tvClientKey", v)
 
+    /** Záložný prekladač DeepL (keď sa minie limit Gemini). */
+    var deeplKey: String
+        get() = str("deeplKey", "")
+        set(v) = setStr("deeplKey", v.trim())
+
     /** Zobraziť pod prekladom aj anglický originál. */
     var showOrig: Boolean
         get() = int("showOrig", 0) == 1
@@ -106,7 +111,7 @@ class Prefs(ctx: Context) {
         get() = str("geminiKey", "")
         set(v) = setStr("geminiKey", v.trim())
     var geminiModel: String
-        get() = str("geminiModel", DEFAULT_MODEL).let { if (it == "gemini-2.5-flash") DEFAULT_MODEL else it }
+        get() = str("geminiModel", DEFAULT_MODEL).let { if (it == "gemini-2.5-flash" || it == PRECISE_MODEL) DEFAULT_MODEL else it }
         set(v) = setStr("geminiModel", v.trim())
 
     // ---- Spojenie s PS5 ----
