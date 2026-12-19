@@ -512,8 +512,13 @@ class CaptureService : Service() {
                 }
                 // 2) zmysluplné slová
                 if (!looksLikeWords(t)) { rejWords++; lastRejected = t; return@filter false }
-                // 3) svetlé písmo
-                if (p.brightOnly && brightRatio(b, box) < 0.05f) { rejBright++; lastRejected = t; return@filter false }
+                // 3) ŠPZ, tabule a nápisy (krátke, veľkými písmenami, písmená zmiešané s číslami)
+                if (looksLikeSign(t)) { rejWords++; lastRejected = t; return@filter false }
+                // 4) svetlé písmo na tmavšom pozadí (ŠPZ a tabule majú tmavé písmo na svetlom podklade)
+                if (p.brightOnly) {
+                    val br = brightRatio(b, box)
+                    if (br < 0.05f || br > 0.6f) { rejBright++; lastRejected = t; return@filter false }
+                }
                 true
             }
             .map { it.text.trim() }
@@ -555,6 +560,24 @@ class CaptureService : Service() {
             y += stepY
         }
         return if (total == 0) 0f else bright.toFloat() / total
+    }
+
+    private val ordinalRe = Regex("^\\d+(st|nd|rd|th|s|am|pm|k|m|h)$", RegexOption.IGNORE_CASE)
+
+    /** ŠPZ, názov štátu na ŠPZ, tabuľa, nápis – nie titulok. */
+    private fun looksLikeSign(t: String): Boolean {
+        val tokens = t.split(Regex("[\\s\\-·•]+")).filter { it.isNotEmpty() }
+        if (tokens.isEmpty() || tokens.size > 4) return false
+        // písmená zmiešané s číslami v jednom slove (4JKL892, AB12CD), okrem „2nd“, „80s“, „9pm“
+        val mixed = tokens.any { w ->
+            val c = w.trim('.', ',', '!', '?', '"', '\'')
+            c.length >= 3 && c.any { it.isDigit() } && c.any { it.isLetter() } && !ordinalRe.matches(c)
+        }
+        if (mixed) return true
+        // 1–2 slová veľkými písmenami bez interpunkcie („SAN ANDREAS“, „LOS SANTOS“)
+        val letters = t.filter { it.isLetter() }
+        if (tokens.size <= 2 && letters.length >= 3 && letters.all { it.isUpperCase() } && t.none { it in ".!?,:" }) return true
+        return false
     }
 
     /** Vyzerá riadok ako bežná veta (nie ako „KL UCRL“ z nálepky)? */
