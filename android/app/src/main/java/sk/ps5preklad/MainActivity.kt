@@ -585,6 +585,7 @@ class MainActivity : Activity(), Engine.Ui {
                 return
             }
             startForegroundService(Intent(this, CaptureService::class.java))
+            askBatteryExemption()
         }
         startBtn.postDelayed({ refresh() }, 600)
     }
@@ -593,10 +594,22 @@ class MainActivity : Activity(), Engine.Ui {
 
     private fun openGuide() = startActivity(Intent(this, GuideActivity::class.java))
 
+    /** Xiaomi/HyperOS rád obmedzuje aplikácie na pozadí – požiadame o výnimku z úspory batérie. */
+    private fun askBatteryExemption() {
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        if (pm.isIgnoringBatteryOptimizations(packageName)) return
+        try {
+            @android.annotation.SuppressLint("BatteryLife")
+            val i = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$packageName"))
+            startActivity(i)
+        } catch (_: Exception) {}
+    }
+
     private fun showLog() {
         val text = try {
             val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "800", "-v", "time",
                 "ChiakiBridge:I", "CaptureService:V", "SubTranslator:V", "Engine:V", "AndroidRuntime:E", "libc:F", "DEBUG:F", "*:S"))
+            "=== VÝPADKY SPOJENIA ===\n" + Journal.read(this) + "\n\n=== PODROBNÝ ZÁZNAM ===\n" +
             p.inputStream.bufferedReader().readText().ifBlank { "(záznam je prázdny)" }
         } catch (e: Exception) { "Záznam sa nepodarilo načítať: ${e.message}" }
         val tv = TextView(this).apply {

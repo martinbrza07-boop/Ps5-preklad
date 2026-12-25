@@ -151,11 +151,15 @@ class CaptureService : Service() {
     private val listener = object : ChiakiNative.Listener {
         override fun onConnected() {
             connectedAt = System.currentTimeMillis()
+            decoderResets = 0
+            Journal.add(this@CaptureService, "Pripojené")
             Engine.status("Pripojené k PS5 ✔ Môžeš hrať – telefón môžeš odložiť.")
         }
 
         override fun onQuit(reason: Int, message: String?) {
             Log.w(TAG, "Relácia skončila: $reason $message")
+            val ago = if (lastFrameAt != 0L) " (posledný obraz pred ${(System.currentTimeMillis() - lastFrameAt) / 1000} s)" else ""
+            Journal.add(this@CaptureService, "PS5 ukončila spojenie: ${message ?: reason}$ago")
             handler?.post {
                 closeSession()
                 if (running) {
@@ -179,6 +183,7 @@ class CaptureService : Service() {
     }
 
     private var sessionStartedAt = 0L
+    private var decoderResets = 0
     private var tvTickAt = 0L
 
     /** Pred pripojením overí, či PS5 odpovedá; spiacu prebudí, pri zmenenej IP ju nájde znova. */
@@ -306,6 +311,7 @@ class CaptureService : Service() {
         // Pripájanie visí (PS5 neodpovedá na reláciu) → zrušiť a skúsiť znova.
         if (session != 0L && connectedAt == 0L && sessionStartedAt != 0L && now - sessionStartedAt > 20000) {
             Log.w(TAG, "Pripájanie trvá ${(now - sessionStartedAt) / 1000} s – skúšam znova")
+            Journal.add(this, "Pripájanie trvalo príliš dlho – nový pokus")
             sessionStartedAt = 0L
             closeSession()
             Engine.status("PS5 neodpovedá na pripojenie – skúšam znova…")
@@ -317,12 +323,14 @@ class CaptureService : Service() {
         if (session != 0L && connectedAt != 0L && lastFrameAt != 0L && now - lastFrameAt > 2500 && now - lastDecoderReset > 4000) {
             lastDecoderReset = now
             Log.w(TAG, "Obraz neprichádza ${(now - lastFrameAt) / 1000} s – reštartujem dekodér")
+            decoderResets++
             try { ChiakiNative.resetDecoder(session, g.surface) } catch (e: Throwable) { Log.e(TAG, "resetDecoder", e) }
         }
         // Obraz úplne zamrzol (dlhý výpadok Wi‑Fi) → obnoviť spojenie.
         // Pri nehybnom obraze PS5 posiela snímky zriedka – zasiahneme až pri dlhom výpadku.
         if (session != 0L && connectedAt != 0L && lastFrameAt != 0L && now - lastFrameAt > 30000) {
             Log.w(TAG, "Obraz z PS5 zamrzol na ${(now - lastFrameAt) / 1000} s, obnovujem spojenie")
+            Journal.add(this, "Obraz zamrzol na ${(now - lastFrameAt) / 1000} s – obnovujem spojenie (reštartov dekodéra: $decoderResets)")
             lastFrameAt = 0L
             closeSession()
             Engine.status("Obraz z PS5 zamrzol – obnovujem spojenie…")

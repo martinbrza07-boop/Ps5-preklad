@@ -11,8 +11,8 @@ android {
         applicationId = "sk.ps5preklad"
         minSdk = 29
         targetSdk = 34
-        versionCode = 43
-        versionName = "1.14.1"
+        versionCode = 44
+        versionName = "1.14.2"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
