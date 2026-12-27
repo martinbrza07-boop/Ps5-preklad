@@ -34,6 +34,21 @@ object Journal {
         f.writeText(lines.takeLast(MAX).joinToString("\n") + "\n")
     }
 
+    /** Pri výpadku uloží posledné správy zo spojenia (inak by sa v zázname časom stratili). */
+    @Synchronized
+    fun snapshot(ctx: Context) {
+        try {
+            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "120", "-v", "time", "ChiakiBridge:V", "CaptureService:W", "*:S"))
+            val text = p.inputStream.bufferedReader().readText()
+            File(ctx.filesDir, "posledny_vypadok.txt").writeText(text)
+        } catch (_: Exception) {}
+    }
+
+    fun lastSnapshot(ctx: Context): String {
+        val f = File(ctx.filesDir, "posledny_vypadok.txt")
+        return if (f.exists()) f.readText().trim() else "(nič)"
+    }
+
     fun read(ctx: Context): String {
         val f = file(ctx)
         return if (f.exists()) f.readText().trim().ifEmpty { "(zatiaľ žiadne výpadky)" } else "(zatiaľ žiadne výpadky)"

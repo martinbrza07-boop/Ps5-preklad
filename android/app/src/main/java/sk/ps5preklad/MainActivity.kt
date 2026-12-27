@@ -609,7 +609,8 @@ class MainActivity : Activity(), Engine.Ui {
         val text = try {
             val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "800", "-v", "time",
                 "ChiakiBridge:I", "CaptureService:V", "SubTranslator:V", "Engine:V", "AndroidRuntime:E", "libc:F", "DEBUG:F", "*:S"))
-            "=== VÝPADKY SPOJENIA ===\n" + Journal.read(this) + "\n\n=== PODROBNÝ ZÁZNAM ===\n" +
+            "=== VÝPADKY SPOJENIA ===\n" + Journal.read(this) +
+            "\n\n=== PRED POSLEDNÝM ZAMRZNUTÍM ===\n" + Journal.lastSnapshot(this) + "\n\n=== PODROBNÝ ZÁZNAM ===\n" +
             p.inputStream.bufferedReader().readText().ifBlank { "(záznam je prázdny)" }
         } catch (e: Exception) { "Záznam sa nepodarilo načítať: ${e.message}" }
         val tv = TextView(this).apply {

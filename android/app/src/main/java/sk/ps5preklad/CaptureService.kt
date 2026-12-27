@@ -42,6 +42,7 @@ class CaptureService : Service() {
         private const val INTERVAL_MS = 200L
         private const val AUTO_MS = 1500L
         private const val RETRY_MS = 8000L
+        private const val FREEZE_MS = 12000L
     }
 
     private var thread: HandlerThread? = null
@@ -159,12 +160,17 @@ class CaptureService : Service() {
         override fun onQuit(reason: Int, message: String?) {
             Log.w(TAG, "Relácia skončila: $reason $message")
             val ago = if (lastFrameAt != 0L) " (posledný obraz pred ${(System.currentTimeMillis() - lastFrameAt) / 1000} s)" else ""
+            // Reláciu sme zastavili sami (obnova po zamrznutí) – nový pokus už je naplánovaný.
+            if (selfStopped) { selfStopped = false; return }
             Journal.add(this@CaptureService, "PS5 ukončila spojenie: ${message ?: reason}$ago")
+            val inUse = message?.contains("already in use", ignoreCase = true) == true
             handler?.post {
                 closeSession()
                 if (running) {
-                    Engine.status("Spojenie s PS5 sa prerušilo (${message ?: reason}). Skúšam znova…")
-                    handler?.postDelayed({ if (running && session == 0L) connect() }, RETRY_MS)
+                    Engine.status(if (inUse) "PS5 ešte uvoľňuje predošlé spojenie – o chvíľu skúsim znova…"
+                        else "Spojenie s PS5 sa prerušilo (${message ?: reason}). Skúšam znova…")
+                    // „už sa používa“ = PS5 len ešte nepustila staré spojenie → skúsiť skoro znova
+                    handler?.postDelayed({ if (running && session == 0L) connect() }, if (inUse) 3000 else RETRY_MS)
                 }
             }
         }
@@ -184,6 +190,7 @@ class CaptureService : Service() {
 
     private var sessionStartedAt = 0L
     private var decoderResets = 0
+    @Volatile private var selfStopped = false
     private var tvTickAt = 0L
 
     /** Pred pripojením overí, či PS5 odpovedá; spiacu prebudí, pri zmenenej IP ju nájde znova. */
@@ -313,6 +320,7 @@ class CaptureService : Service() {
             Log.w(TAG, "Pripájanie trvá ${(now - sessionStartedAt) / 1000} s – skúšam znova")
             Journal.add(this, "Pripájanie trvalo príliš dlho – nový pokus")
             sessionStartedAt = 0L
+            selfStopped = true
             closeSession()
             Engine.status("PS5 neodpovedá na pripojenie – skúšam znova…")
             handler?.postDelayed({ connect() }, 2000)
@@ -328,13 +336,17 @@ class CaptureService : Service() {
         }
         // Obraz úplne zamrzol (dlhý výpadok Wi‑Fi) → obnoviť spojenie.
         // Pri nehybnom obraze PS5 posiela snímky zriedka – zasiahneme až pri dlhom výpadku.
-        if (session != 0L && connectedAt != 0L && lastFrameAt != 0L && now - lastFrameAt > 30000) {
+        // Reštart dekodéra nepomohol (obraz neprichádza ani po 3 pokusoch) → hneď obnoviť spojenie.
+        if (session != 0L && connectedAt != 0L && lastFrameAt != 0L && now - lastFrameAt > FREEZE_MS) {
             Log.w(TAG, "Obraz z PS5 zamrzol na ${(now - lastFrameAt) / 1000} s, obnovujem spojenie")
             Journal.add(this, "Obraz zamrzol na ${(now - lastFrameAt) / 1000} s – obnovujem spojenie (reštartov dekodéra: $decoderResets)")
+            Journal.snapshot(this)
             lastFrameAt = 0L
+            selfStopped = true
             closeSession()
             Engine.status("Obraz z PS5 zamrzol – obnovujem spojenie…")
-            handler?.postDelayed({ connect() }, 500)
+            // PS5 potrebuje chvíľu, kým staré spojenie uvoľní (inak hlási „already in use“)
+            handler?.postDelayed({ if (running && session == 0L) connect() }, 2500)
             return
         }
         if (session == 0L || connectedAt == 0L || g.frames > 0) return
