@@ -190,6 +190,7 @@ class CaptureService : Service() {
 
     private var sessionStartedAt = 0L
     private var decoderResets = 0
+    private var lastIdrAt = 0L
     @Volatile private var selfStopped = false
     private var tvTickAt = 0L
 
@@ -328,7 +329,18 @@ class CaptureService : Service() {
         }
         if (g.frames != seenFrames) { seenFrames = g.frames; lastFrameAt = now }
         // Dekodér sa zasekol po poškodených snímkach → reštart len dekodéra (rýchle, spojenie ostáva).
-        if (session != 0L && connectedAt != 0L && lastFrameAt != 0L && now - lastFrameAt > 2500 && now - lastDecoderReset > 4000) {
+        // Po poškodenom obraze (stratené pakety) hneď požiadať PS5 o celý snímok.
+        if (session != 0L && connectedAt != 0L) {
+            try { ChiakiNative.requestIdr(session, false) } catch (_: Throwable) {}
+        }
+        // Obraz na chvíľu neprichádza → najprv len požiadať o kľúčový snímok (dekodér ostáva).
+        if (session != 0L && connectedAt != 0L && lastFrameAt != 0L && now - lastFrameAt > 1500 && now - lastIdrAt > 1500 &&
+            now - lastFrameAt < 4000) {
+            lastIdrAt = now
+            Log.w(TAG, "Obraz neprichádza ${(now - lastFrameAt)} ms – žiadam kľúčový snímok")
+            try { ChiakiNative.requestIdr(session, true) } catch (_: Throwable) {}
+        }
+        if (session != 0L && connectedAt != 0L && lastFrameAt != 0L && now - lastFrameAt > 4000 && now - lastDecoderReset > 3000) {
             lastDecoderReset = now
             Log.w(TAG, "Obraz neprichádza ${(now - lastFrameAt) / 1000} s – reštartujem dekodér")
             decoderResets++

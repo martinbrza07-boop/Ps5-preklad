@@ -19,6 +19,7 @@
 #include <chiaki/regist.h>
 
 #include <chiaki/streamconnection.h>
+#include <chiaki/takion.h>
 #include <chiaki/videoreceiver.h>
 
 #include "video-decoder.h"
@@ -61,8 +62,14 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved)
 	return JNI_VERSION_1_6;
 }
 
+/* Poškodený obraz (FEC zlyhalo) → požiadať PS5 o celý kľúčový snímok (IDR).
+ * Posiela sa mimo vlákna Chiaki – z pravidelnej kontroly v aplikácii (requestIdr). */
+static volatile int g_idr_wanted = 0;
+
 static void log_cb(ChiakiLogLevel level, const char *msg, void *user)
 {
+	if(msg && (strncmp(msg, "FEC failed", 10) == 0 || strncmp(msg, "Failed to complete frame", 24) == 0))
+		g_idr_wanted = 1;
 	int prio = ANDROID_LOG_INFO;
 	switch(level)
 	{
@@ -217,6 +224,8 @@ typedef struct
 	size_t header_size;
 	bool expect_header;
 } Bridge;
+
+static void send_idr(Bridge *b);
 
 static JNIEnv *attach(int *did_attach)
 {
@@ -418,6 +427,40 @@ JNIEXPORT void JNICALL FN(resetDecoder)(JNIEnv *env, jclass cls, jlong handle, j
 		ChiakiSeqNum16 end = (ChiakiSeqNum16)vr->frame_index_cur;
 		stream_connection_send_corrupt_frame(&b->session.stream_connection, start, end);
 	}
+	// nový dekodér potrebuje celý snímok – bez neho by obraz ostal čierny
+	send_idr(b);
+}
+
+static long long now_ms(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static long long g_idr_last = 0;
+
+/** Požiadavka na IDR snímok (TakionMessage{type = IDRREQUEST(25)} = bajty 08 19). */
+static void send_idr(Bridge *b)
+{
+	uint8_t buf[2] = { 0x08, 25 };
+	g_idr_last = now_ms();
+	__android_log_print(ANDROID_LOG_INFO, TAG, "Žiadam PS5 o kľúčový snímok (IDR)");
+	chiaki_takion_send_message_data(&b->session.stream_connection.takion, 1, 2, buf, sizeof(buf), NULL);
+}
+
+/** force = vždy (zamrznutý obraz); inak len ak bol hlásený poškodený obraz, najviac raz za 1,5 s. */
+JNIEXPORT void JNICALL FN(requestIdr)(JNIEnv *env, jclass cls, jlong handle, jboolean force)
+{
+	Bridge *b = (Bridge *)(intptr_t)handle;
+	if(!b)
+		return;
+	if(!force && !g_idr_wanted)
+		return;
+	if(now_ms() - g_idr_last < 1500)
+		return;
+	g_idr_wanted = 0;
+	send_idr(b);
 }
 
 JNIEXPORT void JNICALL FN(setLoginPin)(JNIEnv *env, jclass cls, jlong handle, jstring pin_str)
